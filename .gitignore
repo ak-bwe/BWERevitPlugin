@@ -1,0 +1,26 @@
+﻿# Ignore Visual Studio cache/temporary files
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+
+# Build results
+bin/
+obj/
+[Bb]uild/
+[Ll]og/
+
+# Revit add-in build outputs
+*.addin
+*.dll
+*.pdb
+
+# NuGet
+packages/
+*.nupkg
+
+# Other
+*.swp
+*.tmp
+*.db
