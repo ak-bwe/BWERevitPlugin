@@ -101,6 +101,7 @@ namespace BWERevitPlugin
 
             // Create panels - developers will add their tools here following the pattern
             CreateInfoPanel(application, tabName);
+            CreateQualityControlPanel(application, tabName);
 
             // TODO: Add more panels as needed for different tool categories
             // Example: CreateModelAnalysisPanel(application, tabName);
@@ -132,6 +133,42 @@ namespace BWERevitPlugin
             // Set as large button
             aboutButton.LargeImage = GetEmbeddedImage("About_32.png");
             aboutButton.Image = GetEmbeddedImage("About_16.png");
+        }
+
+        /// <summary>
+        /// Create the Quality Control panel with Smart Isolation tool
+        /// </summary>
+        private void CreateQualityControlPanel(UIControlledApplication application, string tabName)
+        {
+            // Create panel
+            RibbonPanel panel = application.CreateRibbonPanel(tabName, "Quality Control");
+
+            // Create Smart Isolation button
+            var smartIsolationButton = CreatePushButton(
+                panel,
+                "SmartIsolationCommand",
+                "Smart\nIsolation",
+                "BWERevitPlugin.Tools.QualityControl.SmartIsolationCommand",
+                "Filter and isolate elements by category, parameter, and values with multiple conditions",
+                "SmartIsolation_32.png",
+                "SmartIsolation_16.png"
+            );
+
+            // Set as large button for better visibility
+            smartIsolationButton.LargeImage = GetEmbeddedImage("SmartIsolation_32.png");
+            smartIsolationButton.Image = GetEmbeddedImage("SmartIsolation_16.png");
+
+            // TODO: Add more Quality Control tools here following the same pattern
+            // Example:
+            // var modelCheckerButton = CreatePushButton(
+            //     panel,
+            //     "ModelCheckerCommand", 
+            //     "Model\nChecker",
+            //     "BWERevitPlugin.Tools.QualityControl.ModelCheckerCommand",
+            //     "Check model for common issues and standards compliance",
+            //     "ModelChecker_32.png",
+            //     "ModelChecker_16.png"
+            // );
         }
 
         /// <summary>
