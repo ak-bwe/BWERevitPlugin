@@ -168,11 +168,75 @@
 	<Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 	<PropertyGroup>
 		<PostBuildEvent>
-			set ADDIN=%25APPDATA%25\Autodesk\Revit\Addins\2024
-			set PLUG=%25ADDIN%25\BWERevitPlugin
-			if not exist "%25PLUG%25" mkdir "%25PLUG%25"
-			copy /Y "$(TargetPath)" "%25PLUG%25\"
-			copy /Y "$(ProjectDir)BWERevitPlugin.addin" "%25ADDIN%25\"
+			echo BWE Plugin Post-Build Deploy Starting...
+
+			REM Set paths
+			set "ADDIN_DIR=%25APPDATA%25\Autodesk\Revit\Addins\2024"
+			set "PLUGIN_DIR=%25ADDIN_DIR%25\BWERevitPlugin"
+			set "IMAGES_DIR=%25PLUGIN_DIR%25\Images"
+
+			echo Target DLL: $(TargetPath)
+			echo Addin Dir: %25ADDIN_DIR%25
+			echo Plugin Dir: %25PLUGIN_DIR%25
+
+			REM Create directories
+			if not exist "%25ADDIN_DIR%25" (
+			echo Creating %25ADDIN_DIR%25
+			mkdir "%25ADDIN_DIR%25"
+			)
+
+			if not exist "%25PLUGIN_DIR%25" (
+			echo Creating %25PLUGIN_DIR%25
+			mkdir "%25PLUGIN_DIR%25"
+			)
+
+			if not exist "%25IMAGES_DIR%25" (
+			echo Creating %25IMAGES_DIR%25
+			mkdir "%25IMAGES_DIR%25"
+			)
+
+			REM Copy main DLL and PDB
+			echo Copying DLL...
+			copy /Y "$(TargetPath)" "%25PLUGIN_DIR%25\"
+			if exist "$(TargetDir)$(TargetName).pdb" (
+			copy /Y "$(TargetDir)$(TargetName).pdb" "%25PLUGIN_DIR%25\"
+			)
+
+			REM Copy .addin file
+			echo Copying .addin file...
+			copy /Y "$(ProjectDir)BWERevitPlugin.addin" "%25ADDIN_DIR%25\"
+
+			REM Copy Images if they exist
+			if exist "$(ProjectDir)Images" (
+			echo Copying images from $(ProjectDir)Images...
+			copy /Y "$(ProjectDir)Images\*.*" "%25IMAGES_DIR%25\"
+			) else (
+			echo WARNING: Images folder not found at $(ProjectDir)Images
+			)
+
+			REM Verify deployment
+			echo.
+			echo === DEPLOYMENT VERIFICATION ===
+			if exist "%25PLUGIN_DIR%25\$(TargetFileName)" (
+			echo ✓ DLL deployed: %25PLUGIN_DIR%25\$(TargetFileName)
+			) else (
+			echo ✗ DLL NOT found: %25PLUGIN_DIR%25\$(TargetFileName)
+			)
+
+			if exist "%25ADDIN_DIR%25\BWERevitPlugin.addin" (
+			echo ✓ Addin file deployed: %25ADDIN_DIR%25\BWERevitPlugin.addin
+			) else (
+			echo ✗ Addin file NOT found: %25ADDIN_DIR%25\BWERevitPlugin.addin
+			)
+
+			if exist "%25IMAGES_DIR%25\About_32.png" (
+			echo ✓ Icons deployed: %25IMAGES_DIR%25\
+			) else (
+			echo ✗ Icons NOT found: %25IMAGES_DIR%25\
+			)
+
+			echo === END VERIFICATION ===
+			echo BWE Plugin Post-Build Deploy Complete!
 		</PostBuildEvent>
 	</PropertyGroup>
 </Project>
