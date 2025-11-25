@@ -5,9 +5,6 @@ using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.Attributes;
 using Autodesk.Revit.UI;
 using BWERevitPlugin.Tools.About;
-using BWERevitPlugin.Core; // Add this for RevitMCPServer
-using System.Threading.Tasks;
-
 
 #if EXPIRATION_ENABLED
 using BWERevitPlugin.Core.Security;
@@ -26,9 +23,6 @@ namespace BWERevitPlugin
         // Static reference to the application for other classes to use
         public static App Instance { get; private set; }
         public static UIControlledApplication UIControlledApp { get; private set; }
-
-        // MCP Server instance
-        private RevitMCPServer _mcpServer;
 
         /// <summary>
         /// Called when Revit starts up - initialize the plugin
@@ -52,11 +46,8 @@ namespace BWERevitPlugin
                 // Create the ribbon tab and panel
                 CreateRibbonInterface(application);
 
-                // Initialize MCP Server
-                InitializeMCPServer(application);
-
                 // Log successful startup
-                System.Diagnostics.Debug.WriteLine("BWE Revit Plugin loaded successfully with MCP support");
+                System.Diagnostics.Debug.WriteLine("BWE Revit Plugin loaded successfully");
 
                 return Result.Succeeded;
             }
@@ -79,9 +70,6 @@ namespace BWERevitPlugin
         {
             try
             {
-                // Stop MCP Server
-                _mcpServer?.Stop();
-
                 // Cleanup if needed
                 System.Diagnostics.Debug.WriteLine("BWE Revit Plugin shutting down");
                 return Result.Succeeded;
@@ -91,57 +79,6 @@ namespace BWERevitPlugin
                 System.Diagnostics.Debug.WriteLine($"BWE Plugin shutdown error: {ex.Message}");
                 return Result.Failed;
             }
-        }
-
-        /// <summary>
-        /// Initialize the MCP Server for Claude Desktop communication
-        /// </summary>
-        private void InitializeMCPServer(UIControlledApplication application)
-        {
-            try
-            {
-                // We need to wait for Revit to be fully loaded before starting the server
-                application.Idling += OnRevitIdling;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"MCP Server initialization error: {ex.Message}");
-                TaskDialog.Show("BWE MCP Error",
-                    $"Failed to initialize MCP server: {ex.Message}\n\nBWE plugin will continue without MCP support.");
-            }
-        }
-
-        /// <summary>
-        /// Start MCP server once Revit is fully loaded
-        /// </summary>
-        private void OnRevitIdling(object sender, Autodesk.Revit.UI.Events.IdlingEventArgs e)
-        {
-            // Remove the event handler so this only runs once
-            UIControlledApp.Idling -= OnRevitIdling;
-
-            try
-            {
-                // We'll pass null for now and modify RevitMCPServer to handle this
-                _mcpServer = new RevitMCPServer(null);
-                _mcpServer.LogMessage += OnMCPLogMessage;
-
-                // Start the server in background
-                _ = Task.Run(async () => await _mcpServer.StartAsync());
-
-                System.Diagnostics.Debug.WriteLine("BWE MCP Server started successfully");
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Error starting MCP server: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Handle MCP server log messages
-        /// </summary>
-        private void OnMCPLogMessage(object sender, string message)
-        {
-            System.Diagnostics.Debug.WriteLine($"BWE MCP: {message}");
         }
 
         /// <summary>
@@ -162,17 +99,19 @@ namespace BWERevitPlugin
                 System.Diagnostics.Debug.WriteLine($"Tab '{tabName}' already exists");
             }
 
-            // Create panels
+            // Create panels - developers will add their tools here following the pattern
             CreateInfoPanel(application, tabName);
 
-            // Add MCP status panel
-            CreateMCPPanel(application, tabName);
+            // TODO: Add more panels as needed for different tool categories
+            // Example: CreateModelAnalysisPanel(application, tabName);
+            // Example: CreateParameterToolsPanel(application, tabName);
 
             System.Diagnostics.Debug.WriteLine($"Created ribbon interface for '{tabName}'");
         }
 
         /// <summary>
         /// Create the Info panel with About button
+        /// This is the standard panel that should always exist
         /// </summary>
         private void CreateInfoPanel(UIControlledApplication application, string tabName)
         {
@@ -196,30 +135,8 @@ namespace BWERevitPlugin
         }
 
         /// <summary>
-        /// Create MCP status panel
-        /// </summary>
-        private void CreateMCPPanel(UIControlledApplication application, string tabName)
-        {
-            try
-            {
-                RibbonPanel panel = application.CreateRibbonPanel(tabName, "MCP");
-
-                var mcpButton = CreatePushButton(
-                    panel,
-                    "MCPStatusCommand",
-                    "MCP Status",
-                    "BWERevitPlugin.Core.MCPStatusCommand",
-                    "Check MCP server status for Claude Desktop integration"
-                );
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Could not create MCP panel: {ex.Message}");
-            }
-        }
-
-        /// <summary>
         /// Helper method to create push buttons with consistent styling
+        /// Use this method when adding new tools to maintain consistency
         /// </summary>
         private PushButton CreatePushButton(
             RibbonPanel panel,

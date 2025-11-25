@@ -11,7 +11,7 @@ namespace BWERevitPlugin.Core.Security
     public static class ExpirationManager
     {
         // CONFIGURATION - Change these dates as needed
-        private static readonly DateTime EXPIRATION_DATE = new DateTime(2025, 11, 30, 23, 59, 59);
+        private static readonly DateTime EXPIRATION_DATE = new DateTime(2026, 11, 30, 23, 59, 59);
         private static readonly int WARNING_DAYS = 60;
         private static readonly int CRITICAL_WARNING_DAYS = 14;
         
