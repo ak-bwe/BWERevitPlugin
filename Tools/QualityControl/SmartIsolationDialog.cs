@@ -2,34 +2,34 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
-using System.Windows.Forms;
 using BWERevitPlugin.UI;
 using RevitDB = Autodesk.Revit.DB;
+using WinForms = System.Windows.Forms;
 
 namespace BWERevitPlugin.Tools.QualityControl
 {
-    public sealed class SmartIsolationDialog : Form
+    public sealed class SmartIsolationDialog : WinForms.Form
     {
         private readonly RevitDB.Document _doc;
         private readonly ElementFilterBuilder _filterBuilder;
         private readonly List<FilterCondition> _conditions;
 
         // Main layout
-        private TableLayoutPanel _mainLayout;
-        private Panel _conditionsPanel;
-        private Panel _previewPanel;
-        private Panel _buttonPanel;
+        private WinForms.TableLayoutPanel _mainLayout;
+        private WinForms.Panel _conditionsPanel;
+        private WinForms.Panel _previewPanel;
+        private WinForms.Panel _buttonPanel;
 
         // Condition controls
-        private FlowLayoutPanel _conditionsContainer;
-        private Button _btnAddCondition;
-        private Label _lblPreview;
-        private CheckBox _chkShowPreview;
+        private WinForms.FlowLayoutPanel _conditionsContainer;
+        private WinForms.Button _btnAddCondition;
+        private WinForms.Label _lblPreview;
+        private WinForms.CheckBox _chkShowPreview;
 
         // Action buttons
-        private Button _btnApply;
-        private Button _btnReset;
-        private Button _btnClose;
+        private WinForms.Button _btnApply;
+        private WinForms.Button _btnReset;
+        private WinForms.Button _btnClose;
 
         public SmartIsolationDialog(RevitDB.Document doc)
         {
@@ -46,17 +46,17 @@ namespace BWERevitPlugin.Tools.QualityControl
         private void BuildUI()
         {
             // Main layout
-            _mainLayout = new TableLayoutPanel
+            _mainLayout = new WinForms.TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 RowCount = 3,
                 ColumnCount = 1,
-                Padding = new Padding(UITheme.Metrics.OuterMargin)
+                Padding = new WinForms.Padding(UITheme.Metrics.OuterMargin)
             };
 
-            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 70f)); // Conditions
-            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));  // Preview
-            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));  // Buttons
+            _mainLayout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.Percent, 70f)); // Conditions
+            _mainLayout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.Absolute, 80));  // Preview
+            _mainLayout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.Absolute, 60));  // Buttons
 
             Controls.Add(_mainLayout);
 
@@ -73,51 +73,51 @@ namespace BWERevitPlugin.Tools.QualityControl
 
         private void BuildConditionsPanel()
         {
-            _conditionsPanel = new Panel
+            _conditionsPanel = new WinForms.Panel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 BackColor = UITheme.Colorx.Panel,
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = WinForms.BorderStyle.FixedSingle
             };
 
-            var layout = new TableLayoutPanel
+            var layout = new WinForms.TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 RowCount = 2,
                 ColumnCount = 1,
-                Padding = new Padding(12)
+                Padding = new WinForms.Padding(12)
             };
 
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.AutoSize));
+            layout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.Percent, 100f));
 
             // Header
-            var header = new Label
+            var header = new WinForms.Label
             {
                 Text = "Filter Conditions",
                 Font = UITheme.Fonts.H2,
                 ForeColor = UITheme.Colorx.LogoBlack,
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, 12)
+                Margin = new WinForms.Padding(0, 0, 0, 12)
             };
 
             // Scrollable conditions container
-            var scrollPanel = new Panel
+            var scrollPanel = new WinForms.Panel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 AutoScroll = true,
                 BackColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = WinForms.BorderStyle.FixedSingle
             };
 
-            _conditionsContainer = new FlowLayoutPanel
+            _conditionsContainer = new WinForms.FlowLayoutPanel
             {
-                Dock = DockStyle.Top,
-                FlowDirection = FlowDirection.TopDown,
+                Dock = WinForms.DockStyle.Top,
+                FlowDirection = WinForms.FlowDirection.TopDown,
                 WrapContents = false,
                 AutoSize = true,
                 BackColor = Color.White,
-                Padding = new Padding(8)
+                Padding = new WinForms.Padding(8)
             };
 
             scrollPanel.Controls.Add(_conditionsContainer);
@@ -130,25 +130,25 @@ namespace BWERevitPlugin.Tools.QualityControl
 
         private void BuildPreviewPanel()
         {
-            _previewPanel = new Panel
+            _previewPanel = new WinForms.Panel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 BackColor = UITheme.Colorx.Panel,
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = WinForms.BorderStyle.FixedSingle
             };
 
-            var layout = new TableLayoutPanel
+            var layout = new WinForms.TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 RowCount = 2,
                 ColumnCount = 2,
-                Padding = new Padding(12, 8, 12, 8)
+                Padding = new WinForms.Padding(12, 8, 12, 8)
             };
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 70f));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30f));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 70f));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 30f));
 
-            _chkShowPreview = new CheckBox
+            _chkShowPreview = new WinForms.CheckBox
             {
                 Text = "Show element count preview",
                 Checked = true,
@@ -156,27 +156,27 @@ namespace BWERevitPlugin.Tools.QualityControl
                 ForeColor = UITheme.Colorx.Text
             };
 
-            _lblPreview = new Label
+            _lblPreview = new WinForms.Label
             {
                 Text = "Preview: 0 elements",
                 Font = UITheme.Fonts.H2,
                 ForeColor = UITheme.Colorx.PrimaryLime,
-                Anchor = AnchorStyles.Right,
+                Anchor = WinForms.AnchorStyles.Right,
                 TextAlign = ContentAlignment.MiddleRight
             };
 
-            _btnAddCondition = new Button
+            _btnAddCondition = new WinForms.Button
             {
                 Text = "ADD CONDITION",
                 Width = 140,
                 Height = UITheme.Metrics.ButtonH,
-                Dock = DockStyle.Right
+                Dock = WinForms.DockStyle.Right
             };
             UITheme.StyleButtonAccent(_btnAddCondition);
 
             layout.Controls.Add(_chkShowPreview, 0, 0);
             layout.Controls.Add(_lblPreview, 1, 0);
-            layout.Controls.Add(new Panel(), 0, 1); // Spacer
+            layout.Controls.Add(new WinForms.Panel(), 0, 1); // Spacer
             layout.Controls.Add(_btnAddCondition, 1, 1);
 
             _previewPanel.Controls.Add(layout);
@@ -184,53 +184,53 @@ namespace BWERevitPlugin.Tools.QualityControl
 
         private void BuildButtonPanel()
         {
-            _buttonPanel = new Panel
+            _buttonPanel = new WinForms.Panel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 BackColor = UITheme.Colorx.Panel
             };
 
-            var layout = new TableLayoutPanel
+            var layout = new WinForms.TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 RowCount = 1,
                 ColumnCount = 4,
-                Padding = new Padding(12, 10, 12, 10)
+                Padding = new WinForms.Padding(12, 10, 12, 10)
             };
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f)); // Spacer
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 100f)); // Spacer
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.AutoSize));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.AutoSize));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.AutoSize));
 
-            _btnApply = new Button
+            _btnApply = new WinForms.Button
             {
                 Text = "APPLY ISOLATION",
                 Width = 150,
                 Height = UITheme.Metrics.ButtonH,
-                Margin = new Padding(8, 0, 0, 0)
+                Margin = new WinForms.Padding(8, 0, 0, 0)
             };
             UITheme.StyleButtonPrimary(_btnApply);
 
-            _btnReset = new Button
+            _btnReset = new WinForms.Button
             {
                 Text = "RESET VIEW",
                 Width = 120,
                 Height = UITheme.Metrics.ButtonH,
-                Margin = new Padding(8, 0, 0, 0)
+                Margin = new WinForms.Padding(8, 0, 0, 0)
             };
             UITheme.StyleButtonNeutral(_btnReset);
 
-            _btnClose = new Button
+            _btnClose = new WinForms.Button
             {
                 Text = "CLOSE",
                 Width = 100,
                 Height = UITheme.Metrics.ButtonH,
-                Margin = new Padding(8, 0, 0, 0)
+                Margin = new WinForms.Padding(8, 0, 0, 0)
             };
             UITheme.StyleButtonDanger(_btnClose);
 
-            layout.Controls.Add(new Panel(), 0, 0); // Spacer
+            layout.Controls.Add(new WinForms.Panel(), 0, 0); // Spacer
             layout.Controls.Add(_btnApply, 1, 0);
             layout.Controls.Add(_btnReset, 2, 0);
             layout.Controls.Add(_btnClose, 3, 0);
@@ -266,42 +266,66 @@ namespace BWERevitPlugin.Tools.QualityControl
             UpdatePreview();
         }
 
-        private Panel CreateConditionControl(FilterCondition condition, int index)
+        // 🔧 FIXED: Store references to ComboBoxes so we can update them
+        private class ConditionControls
         {
-            var panel = new Panel
+            public WinForms.ComboBox CategoryComboBox { get; set; }
+            public WinForms.ComboBox ParameterComboBox { get; set; }
+            public WinForms.ComboBox OperatorComboBox { get; set; }
+            public WinForms.TextBox ValueTextBox { get; set; }
+            public FilterCondition Condition { get; set; }
+        }
+
+        private readonly List<ConditionControls> _conditionControls = new List<ConditionControls>();
+
+        private WinForms.Panel CreateConditionControl(FilterCondition condition, int index)
+        {
+            var panel = new WinForms.Panel
             {
                 Width = _conditionsContainer.Width - 50,
                 Height = 120,
                 BackColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle,
-                Margin = new Padding(0, 0, 0, 8)
+                BorderStyle = WinForms.BorderStyle.FixedSingle,
+                Margin = new WinForms.Padding(0, 0, 0, 8)
             };
 
-            var layout = new TableLayoutPanel
+            var layout = new WinForms.TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
+                Dock = WinForms.DockStyle.Fill,
                 RowCount = 3,
                 ColumnCount = 4,
-                Padding = new Padding(8)
+                Padding = new WinForms.Padding(8)
             };
 
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.AutoSize));
+            layout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.AutoSize));
+            layout.RowStyles.Add(new WinForms.RowStyle(WinForms.SizeType.AutoSize));
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 25f));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 25f));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 25f));
+            layout.ColumnStyles.Add(new WinForms.ColumnStyle(WinForms.SizeType.Percent, 25f));
+
+            // 🔧 FIXED: Create controls and store references
+            var controls = new ConditionControls
+            {
+                Condition = condition,
+                CategoryComboBox = CreateCategoryComboBox(condition),
+                ParameterComboBox = CreateParameterComboBox(condition),
+                OperatorComboBox = CreateOperatorComboBox(condition),
+                ValueTextBox = CreateValueTextBox(condition)
+            };
+
+            _conditionControls.Add(controls);
 
             // Row 0: Logical operator (if not first condition)
             if (index > 0)
             {
-                var lblLogical = new Label { Text = "Logical:", AutoSize = true };
-                var cmbLogical = new ComboBox
+                var lblLogical = new WinForms.Label { Text = "Logical:", AutoSize = true };
+                var cmbLogical = new WinForms.ComboBox
                 {
-                    Dock = DockStyle.Top,
-                    DropDownStyle = ComboBoxStyle.DropDownList
+                    Dock = WinForms.DockStyle.Top,
+                    DropDownStyle = WinForms.ComboBoxStyle.DropDownList
                 };
                 cmbLogical.Items.AddRange(new[] { "AND", "OR" });
                 cmbLogical.SelectedIndex = 0;
@@ -316,52 +340,72 @@ namespace BWERevitPlugin.Tools.QualityControl
             }
 
             // Row 1: Category and Parameter
-            var lblCategory = new Label { Text = "Category:", AutoSize = true };
-            var cmbCategory = CreateCategoryComboBox(condition);
-
-            var lblParameter = new Label { Text = "Parameter:", AutoSize = true };
-            var cmbParameter = CreateParameterComboBox(condition);
+            var lblCategory = new WinForms.Label { Text = "Category:", AutoSize = true };
+            var lblParameter = new WinForms.Label { Text = "Parameter:", AutoSize = true };
 
             layout.Controls.Add(lblCategory, 0, 1);
-            layout.Controls.Add(cmbCategory, 1, 1);
+            layout.Controls.Add(controls.CategoryComboBox, 1, 1);
             layout.Controls.Add(lblParameter, 2, 1);
-            layout.Controls.Add(cmbParameter, 3, 1);
+            layout.Controls.Add(controls.ParameterComboBox, 3, 1);
 
             // Row 2: Operator and Value
-            var lblOperator = new Label { Text = "Operator:", AutoSize = true };
-            var cmbOperator = CreateOperatorComboBox(condition);
-
-            var lblValue = new Label { Text = "Value:", AutoSize = true };
-            var txtValue = CreateValueTextBox(condition);
+            var lblOperator = new WinForms.Label { Text = "Operator:", AutoSize = true };
+            var lblValue = new WinForms.Label { Text = "Value:", AutoSize = true };
 
             layout.Controls.Add(lblOperator, 0, 2);
-            layout.Controls.Add(cmbOperator, 1, 2);
+            layout.Controls.Add(controls.OperatorComboBox, 1, 2);
             layout.Controls.Add(lblValue, 2, 2);
-            layout.Controls.Add(txtValue, 3, 2);
+            layout.Controls.Add(controls.ValueTextBox, 3, 2);
 
             // Delete button (if not the only condition)
             if (_conditions.Count > 1 || index > 0)
             {
-                var btnDelete = new Button
+                var btnDelete = new WinForms.Button
                 {
                     Text = "×",
                     Width = 30,
                     Height = 30,
                     ForeColor = Color.Red,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Right
+                    Anchor = WinForms.AnchorStyles.Top | WinForms.AnchorStyles.Right
                 };
-                btnDelete.Click += (s, e) => RemoveCondition(panel, condition);
+                btnDelete.Click += (s, e) => RemoveCondition(panel, condition, controls);
                 panel.Controls.Add(btnDelete);
             }
 
-            // Wire category change to update parameters
-            cmbCategory.SelectedIndexChanged += (s, e) =>
+            // 🔧 FIXED: Wire events with proper operator updating
+            controls.CategoryComboBox.SelectedIndexChanged += (s, e) =>
             {
-                if (cmbCategory.SelectedItem is ComboBoxItem<RevitDB.BuiltInCategory> categoryItem)
+                if (controls.CategoryComboBox.SelectedItem is ComboBoxItem<RevitDB.BuiltInCategory> categoryItem)
                 {
                     condition.Category = categoryItem.Value;
-                    UpdateParameterComboBox(cmbParameter, condition);
-                    UpdateOperatorComboBox(cmbOperator, condition);
+                    UpdateParameterComboBox(controls.ParameterComboBox, condition);
+
+                    // Reset parameter selection which will trigger parameter change event
+                    if (controls.ParameterComboBox.Items.Count > 0)
+                    {
+                        controls.ParameterComboBox.SelectedIndex = 0;
+                    }
+
+                    UpdatePreview();
+                }
+            };
+
+            controls.ParameterComboBox.SelectedIndexChanged += (s, e) =>
+            {
+                if (controls.ParameterComboBox.SelectedItem is ComboBoxItem<ParameterInfo> paramItem)
+                {
+                    condition.ParameterName = paramItem.Value.Name;
+                    condition.ParameterStorageType = paramItem.Value.StorageType;
+                    condition.IsTypeParameter = paramItem.Value.IsTypeParameter;
+
+                    // 🔧 CRITICAL FIX: Update operators when parameter changes
+                    System.Diagnostics.Debug.WriteLine($"Parameter changed to: {paramItem.Value.Name} (Type: {paramItem.Value.StorageType})");
+                    UpdateOperatorComboBox(controls.OperatorComboBox, condition);
+
+                    // Set default operator
+                    if (controls.OperatorComboBox.Items.Count > 0)
+                        controls.OperatorComboBox.SelectedIndex = 0;
+
                     UpdatePreview();
                 }
             };
@@ -369,18 +413,20 @@ namespace BWERevitPlugin.Tools.QualityControl
             panel.Controls.Add(layout);
 
             // Initialize with first category
-            if (cmbCategory.Items.Count > 0)
-                cmbCategory.SelectedIndex = 0;
+            if (controls.CategoryComboBox.Items.Count > 0)
+            {
+                controls.CategoryComboBox.SelectedIndex = 0;
+            }
 
             return panel;
         }
 
-        private ComboBox CreateCategoryComboBox(FilterCondition condition)
+        private WinForms.ComboBox CreateCategoryComboBox(FilterCondition condition)
         {
-            var cmb = new ComboBox
+            var cmb = new WinForms.ComboBox
             {
-                Dock = DockStyle.Top,
-                DropDownStyle = ComboBoxStyle.DropDownList
+                Dock = WinForms.DockStyle.Top,
+                DropDownStyle = WinForms.ComboBoxStyle.DropDownList
             };
 
             var categories = _filterBuilder.GetModelCategories();
@@ -393,29 +439,20 @@ namespace BWERevitPlugin.Tools.QualityControl
             return cmb;
         }
 
-        private ComboBox CreateParameterComboBox(FilterCondition condition)
+        private WinForms.ComboBox CreateParameterComboBox(FilterCondition condition)
         {
-            var cmb = new ComboBox
+            var cmb = new WinForms.ComboBox
             {
-                Dock = DockStyle.Top,
-                DropDownStyle = ComboBoxStyle.DropDownList
+                Dock = WinForms.DockStyle.Top,
+                DropDownStyle = WinForms.ComboBoxStyle.DropDownList
             };
 
-            cmb.SelectedIndexChanged += (s, e) =>
-            {
-                if (cmb.SelectedItem is ComboBoxItem<ParameterInfo> paramItem)
-                {
-                    condition.ParameterName = paramItem.Value.Name;
-                    condition.ParameterStorageType = paramItem.Value.StorageType;
-                    condition.IsTypeParameter = paramItem.Value.IsTypeParameter;
-                    UpdatePreview();
-                }
-            };
+            // Note: SelectedIndexChanged event is wired in CreateConditionControl
 
             return cmb;
         }
 
-        private void UpdateParameterComboBox(ComboBox cmbParameter, FilterCondition condition)
+        private void UpdateParameterComboBox(WinForms.ComboBox cmbParameter, FilterCondition condition)
         {
             cmbParameter.Items.Clear();
 
@@ -429,12 +466,12 @@ namespace BWERevitPlugin.Tools.QualityControl
                 cmbParameter.SelectedIndex = 0;
         }
 
-        private ComboBox CreateOperatorComboBox(FilterCondition condition)
+        private WinForms.ComboBox CreateOperatorComboBox(FilterCondition condition)
         {
-            var cmb = new ComboBox
+            var cmb = new WinForms.ComboBox
             {
-                Dock = DockStyle.Top,
-                DropDownStyle = ComboBoxStyle.DropDownList
+                Dock = WinForms.DockStyle.Top,
+                DropDownStyle = WinForms.ComboBoxStyle.DropDownList
             };
 
             cmb.SelectedIndexChanged += (s, e) =>
@@ -442,6 +479,7 @@ namespace BWERevitPlugin.Tools.QualityControl
                 if (cmb.SelectedItem is ComboBoxItem<ComparisonOperator> opItem)
                 {
                     condition.Operator = opItem.Value;
+                    System.Diagnostics.Debug.WriteLine($"Selected operator: {opItem.Value} for parameter type: {condition.ParameterStorageType}");
                     UpdatePreview();
                 }
             };
@@ -449,11 +487,14 @@ namespace BWERevitPlugin.Tools.QualityControl
             return cmb;
         }
 
-        private void UpdateOperatorComboBox(ComboBox cmbOperator, FilterCondition condition)
+        private void UpdateOperatorComboBox(WinForms.ComboBox cmbOperator, FilterCondition condition)
         {
             cmbOperator.Items.Clear();
 
             var operators = OperatorHelper.GetOperatorsForStorageType(condition.ParameterStorageType);
+
+            System.Diagnostics.Debug.WriteLine($"Loading operators for {condition.ParameterStorageType}: {string.Join(", ", operators)}");
+
             foreach (var op in operators)
             {
                 var displayName = OperatorHelper.OperatorDisplayNames[op];
@@ -464,11 +505,11 @@ namespace BWERevitPlugin.Tools.QualityControl
                 cmbOperator.SelectedIndex = 0;
         }
 
-        private TextBox CreateValueTextBox(FilterCondition condition)
+        private WinForms.TextBox CreateValueTextBox(FilterCondition condition)
         {
-            var txt = new TextBox
+            var txt = new WinForms.TextBox
             {
-                Dock = DockStyle.Top
+                Dock = WinForms.DockStyle.Top
             };
 
             txt.TextChanged += (s, e) =>
@@ -480,9 +521,10 @@ namespace BWERevitPlugin.Tools.QualityControl
             return txt;
         }
 
-        private void RemoveCondition(Panel panel, FilterCondition condition)
+        private void RemoveCondition(WinForms.Panel panel, FilterCondition condition, ConditionControls controls)
         {
             _conditions.Remove(condition);
+            _conditionControls.Remove(controls);
             _conditionsContainer.Controls.Remove(panel);
             panel.Dispose();
             UpdatePreview();
@@ -571,6 +613,14 @@ namespace BWERevitPlugin.Tools.QualityControl
                 ThemedMessageBox.ShowError("Reset Error",
                     $"Failed to reset view:\n\n{ex.Message}");
             }
+        }
+
+        private void InitializeComponent()
+        {
+            this.SuspendLayout();
+            this.ClientSize = new System.Drawing.Size(581, 475);
+            this.Name = "SmartIsolationDialog";
+            this.ResumeLayout(false);
         }
     }
 

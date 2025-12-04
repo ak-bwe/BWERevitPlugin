@@ -7,6 +7,7 @@ namespace BWERevitPlugin.Tools.QualityControl
 {
     /// <summary>
     /// Builds and executes Revit element filters based on conditions
+    /// UPDATED: Fixed unit conversion and numeric comparison issues
     /// </summary>
     public class ElementFilterBuilder
     {
@@ -296,27 +297,89 @@ namespace BWERevitPlugin.Tools.QualityControl
             }
         }
 
+        // 🔧 FIXED: Unit conversion and better numeric comparison
         private bool EvaluateNumericCondition(double value, FilterCondition condition)
         {
             if (!double.TryParse(condition.Value, out double conditionValue))
                 return false;
 
+            // Convert user input from display units to internal Revit units (feet)
+            double conditionValueInFeet = ConvertDisplayUnitsToFeet(conditionValue);
+
+            // Use appropriate tolerance for comparison
+            const double tolerance = 1e-6;
+
+            // Debug output to help troubleshoot
+            System.Diagnostics.Debug.WriteLine($"Comparing: {value} (internal) vs {conditionValueInFeet} (converted from {conditionValue})");
+
             switch (condition.Operator)
             {
                 case ComparisonOperator.Equals:
-                    return Math.Abs(value - conditionValue) < 1e-9;
+                    return Math.Abs(value - conditionValueInFeet) < tolerance;
                 case ComparisonOperator.NotEquals:
-                    return Math.Abs(value - conditionValue) >= 1e-9;
+                    return Math.Abs(value - conditionValueInFeet) >= tolerance;
                 case ComparisonOperator.GreaterThan:
-                    return value > conditionValue;
+                    return value > conditionValueInFeet + tolerance;
                 case ComparisonOperator.LessThan:
-                    return value < conditionValue;
+                    return value < conditionValueInFeet - tolerance;
                 case ComparisonOperator.GreaterOrEqual:
-                    return value >= conditionValue;
+                    return value >= conditionValueInFeet - tolerance;
                 case ComparisonOperator.LessOrEqual:
-                    return value <= conditionValue;
+                    return value <= conditionValueInFeet + tolerance;
                 default:
                     return false;
+            }
+        }
+
+        /// <summary>
+        /// 🔧 FIXED: Convert display units to Revit internal units (feet)
+        /// </summary>
+        private double ConvertDisplayUnitsToFeet(double displayValue)
+        {
+            try
+            {
+                // Try to determine the document's display units
+                var units = _doc.GetUnits();
+                var lengthFormatOptions = units.GetFormatOptions(RevitDB.SpecTypeId.Length);
+
+                // Check the display unit type
+                if (lengthFormatOptions.GetUnitTypeId() == RevitDB.UnitTypeId.Millimeters)
+                {
+                    // Convert mm to feet (Revit internal units)
+                    return displayValue / 304.8; // 1 foot = 304.8 mm
+                }
+                else if (lengthFormatOptions.GetUnitTypeId() == RevitDB.UnitTypeId.Meters)
+                {
+                    // Convert meters to feet
+                    return displayValue * 3.28084;
+                }
+                else if (lengthFormatOptions.GetUnitTypeId() == RevitDB.UnitTypeId.Centimeters)
+                {
+                    // Convert cm to feet
+                    return displayValue / 30.48;
+                }
+                else if (lengthFormatOptions.GetUnitTypeId() == RevitDB.UnitTypeId.Feet ||
+                         lengthFormatOptions.GetUnitTypeId() == RevitDB.UnitTypeId.FeetFractionalInches)
+                {
+                    // Already in feet or feet/inches - no conversion needed
+                    return displayValue;
+                }
+                else if (lengthFormatOptions.GetUnitTypeId() == RevitDB.UnitTypeId.Inches)
+                {
+                    // Convert inches to feet
+                    return displayValue / 12.0;
+                }
+                else
+                {
+                    // Default: assume mm input (most common metric case)
+                    return displayValue / 304.8;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Unit conversion error: {ex.Message}");
+                // Fallback: assume mm input, convert to feet
+                return displayValue / 304.8;
             }
         }
 
@@ -325,12 +388,9 @@ namespace BWERevitPlugin.Tools.QualityControl
             if (!int.TryParse(condition.Value, out int conditionId))
                 return false;
 
-            var conditionElementId = RevitDB.ElementId.InvalidElementId;
-
-            // Try to create ElementId from the integer value
             try
             {
-                // In Revit 2024, use Value property instead of IntegerValue
+                // Use Value property instead of deprecated IntegerValue
                 switch (condition.Operator)
                 {
                     case ComparisonOperator.Equals:
