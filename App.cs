@@ -102,6 +102,7 @@ namespace BWERevitPlugin
             // Create panels - developers will add their tools here following the pattern
             CreateInfoPanel(application, tabName);
             CreateQualityControlPanel(application, tabName);
+            CreateProductivityPanel(application, tabName);
 
             // TODO: Add more panels as needed for different tool categories
             // Example: CreateModelAnalysisPanel(application, tabName);
@@ -168,6 +169,42 @@ namespace BWERevitPlugin
             //     "Check model for common issues and standards compliance",
             //     "ModelChecker_32.png",
             //     "ModelChecker_16.png"
+            // );
+        }
+
+        /// <summary>
+        /// Create the Productivity panel with Sheet Export tool
+        /// </summary>
+        private void CreateProductivityPanel(UIControlledApplication application, string tabName)
+        {
+            // Create panel
+            RibbonPanel panel = application.CreateRibbonPanel(tabName, "Productivity");
+
+            // Create Sheet Export button
+            var sheetExportButton = CreatePushButton(
+                panel,
+                "SheetExportCommand",
+                "Sheet\nExport",
+                "BWERevitPlugin.Tools.SheetExport.SheetExportCommand",
+                "Export sheets to PDF and DWG with advanced naming conventions and batch processing",
+                "SheetExport_32.png",
+                "SheetExport_16.png"
+            );
+
+            // Set as large button for better visibility
+            sheetExportButton.LargeImage = GetEmbeddedImage("SheetExport_32.png");
+            sheetExportButton.Image = GetEmbeddedImage("SheetExport_16.png");
+
+            // TODO: Add more Productivity tools here following the same pattern
+            // Example:
+            // var viewTemplateButton = CreatePushButton(
+            //     panel,
+            //     "ViewTemplateCommand",
+            //     "View\nTemplates",
+            //     "BWERevitPlugin.Tools.Productivity.ViewTemplateCommand",
+            //     "Manage and apply view templates across multiple views",
+            //     "ViewTemplate_32.png",
+            //     "ViewTemplate_16.png"
             // );
         }
 

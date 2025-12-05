@@ -132,10 +132,18 @@
     <Compile Include="Tools\QualityControl\SmartIsolationDialog.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="Tools\SheetExport\Controls\ExportTab.cs" />
-    <Compile Include="Tools\SheetExport\Controls\FormatTab.cs" />
-    <Compile Include="Tools\SheetExport\Controls\NamingTab.cs" />
-    <Compile Include="Tools\SheetExport\Controls\SelectionTab.cs" />
+    <Compile Include="Tools\SheetExport\Controls\ExportTab.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Tools\SheetExport\Controls\FormatTab.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Tools\SheetExport\Controls\NamingTab.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="Tools\SheetExport\Controls\SelectionTab.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="Tools\SheetExport\Models\DwgSettings.cs" />
     <Compile Include="Tools\SheetExport\Models\NamingRule.cs" />
     <Compile Include="Tools\SheetExport\Models\PdfSettings.cs" />
@@ -148,7 +156,9 @@
     <Compile Include="Tools\SheetExport\Services\PdfExporter.cs" />
     <Compile Include="Tools\SheetExport\Services\SheetCollector.cs" />
     <Compile Include="Tools\SheetExport\SheetExportCommand.cs" />
-    <Compile Include="Tools\SheetExport\SheetExportDialog.cs" />
+    <Compile Include="Tools\SheetExport\SheetExportDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <!-- TODO: Add new tools here following the pattern:
     <Compile Include="Tools\YourCategory\YourToolCommand.cs" />
     <Compile Include="Tools\YourCategory\YourToolDialog.cs">
