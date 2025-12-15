@@ -54,48 +54,38 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 }
 
                 // Configure PDF export options
-                // Configure PDF export options
                 var pdfOptions = ConfigurePdfOptions(settings);
 
-                // Set the file name used when Combine = true (or just to be explicit)
+                // Set the file name
                 var fileNameWithoutExt = Path.GetFileNameWithoutExtension(outputPath);
                 pdfOptions.FileName = fileNameWithoutExt;
 
                 // Build the view id list
                 IList<ElementId> viewIds = new List<ElementId> { viewSheet.Id };
 
-                // Export using transaction
-                using (var trans = new Transaction(_doc, "Export PDF"))
+                // Export PDF - no transaction needed as this is a read-only operation
+                try
                 {
-                    trans.Start();
+                    // Revit adds .pdf extension automatically
+                    var exported = _doc.Export(directory, viewIds, pdfOptions);
 
-                    try
+                    if (exported)
                     {
-                        // Revit adds .pdf extension automatically
-                        var exported = _doc.Export(directory, viewIds, pdfOptions);
-
-                        trans.Commit();
-
-                        if (exported)
-                        {
-                            DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "PDF", Path.GetFileName(outputPath));
-                            return true;
-                        }
-                        else
-                        {
-                            DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "PDF", "Export returned false");
-                            return false;
-                        }
+                        DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "PDF", Path.GetFileName(outputPath));
+                        return true;
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        trans.RollBack();
-                        DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "PDF", ex.Message);
+                        DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "PDF", "Export returned false");
                         return false;
                     }
                 }
+                catch (Exception ex)
+                {
+                    DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "PDF", ex.Message);
+                    return false;
+                }
             }
-
             catch (Exception ex)
             {
                 DebugLogger.Error($"PDF export failed for {sheetInfo.SheetNumber}", ex);
@@ -151,7 +141,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 : PaperPlacementType.LowerLeft;
 
             // Zoom type - Revit 2024 enums
-            // Zoom type - Revit 2024 enums
             if (settings.Zoom == ZoomMode.FitToPage)
             {
                 options.ZoomType = ZoomType.FitToPage;
@@ -162,13 +151,11 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 options.ZoomPercentage = (int)settings.CustomZoomPercent;
             }
 
-
-            // Raster quality - Revit 2024 uses Presentation/Medium/Draft
             // Raster quality
             switch (settings.Quality)
             {
                 case RasterQuality.High:
-                    options.RasterQuality = RasterQualityType.Presentation; // or High if you prefer
+                    options.RasterQuality = RasterQualityType.Presentation;
                     break;
                 case RasterQuality.Medium:
                     options.RasterQuality = RasterQualityType.Medium;
@@ -180,7 +167,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                     options.RasterQuality = RasterQualityType.Presentation;
                     break;
             }
-
 
             // Color depth - Revit 2024 uses Color/GrayScale/BlackLine
             switch (settings.Colors)

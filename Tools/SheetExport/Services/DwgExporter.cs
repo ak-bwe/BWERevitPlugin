@@ -59,36 +59,28 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 // Create list of view IDs for export
                 var viewIds = new List<ElementId> { viewSheet.Id };
 
-                // Export using transaction
-                using (var trans = new Transaction(_doc, "Export DWG"))
+                // Export DWG - no transaction needed as this is a read-only operation
+                try
                 {
-                    trans.Start();
+                    // Export to DWG - Revit adds .dwg extension automatically
+                    var fileNameWithoutExt = Path.GetFileNameWithoutExtension(outputPath);
+                    var exported = _doc.Export(directory, fileNameWithoutExt, viewIds, dwgOptions);
 
-                    try
+                    if (exported)
                     {
-                        // Export to DWG - Revit adds .dwg extension automatically
-                        var fileNameWithoutExt = Path.GetFileNameWithoutExtension(outputPath);
-                        var exported = _doc.Export(directory, fileNameWithoutExt, viewIds, dwgOptions);
-
-                        trans.Commit();
-
-                        if (exported)
-                        {
-                            DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "DWG", Path.GetFileName(outputPath));
-                            return true;
-                        }
-                        else
-                        {
-                            DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "DWG", "Export returned false");
-                            return false;
-                        }
+                        DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "DWG", Path.GetFileName(outputPath));
+                        return true;
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        trans.RollBack();
-                        DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "DWG", ex.Message);
+                        DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "DWG", "Export returned false");
                         return false;
                     }
+                }
+                catch (Exception ex)
+                {
+                    DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "DWG", ex.Message);
+                    return false;
                 }
             }
             catch (Exception ex)
@@ -140,16 +132,13 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         {
             var options = new DWGExportOptions();
 
-            // Map to Revit 2024 ACADVersion enum (note: actual values in Revit 2024)
-            // Use default version if specific version mapping causes issues
+            // Map to Revit 2024 ACADVersion enum
             try
             {
                 // Set to a safe default first
                 options.FileVersion = ACADVersion.Default;
 
                 // Try to set specific version if available
-                // Note: Revit 2024 may have renamed these enums
-                // Using reflection to be safe
                 var acadVersionType = typeof(ACADVersion);
                 var versionField = acadVersionType.GetField(GetACADVersionName(settings.Version));
                 if (versionField != null)

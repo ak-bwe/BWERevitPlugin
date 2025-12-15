@@ -17,6 +17,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 {
     /// <summary>
     /// Tab 4: Export Execution with folder selection, preview, and progress tracking
+    /// FIXED: Runs export on main thread (required for Revit API)
     /// </summary>
     public class ExportTab : WinForms.UserControl
     {
@@ -42,7 +43,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private Button _btnOpenFolder;
 
         private bool _isExporting = false;
-        private int _currentSheetIndex = 0;
+        private bool _cancelRequested = false;
 
         public ExportTab(SheetExportConfig config, Document doc, PdfExporter pdfExporter, DwgExporter dwgExporter)
         {
@@ -422,6 +423,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private void StartExport()
         {
             _isExporting = true;
+            _cancelRequested = false;
             _btnExport.Enabled = false;
             _btnCancel.Enabled = true;
             _btnOpenFolder.Enabled = false;
@@ -438,31 +440,23 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             // Reset status
             _config.ResetExportStatus();
             _config.StartExport();
-            _currentSheetIndex = 0;
 
-            // Start async export
-            var worker = new System.ComponentModel.BackgroundWorker();
-            worker.WorkerReportsProgress = true;
-            worker.DoWork += ExportWorker;
-            worker.ProgressChanged += ExportProgress;
-            worker.RunWorkerCompleted += ExportCompleted;
-            worker.RunWorkerAsync();
-        }
-
-        private void ExportWorker(object sender, System.ComponentModel.DoWorkEventArgs e)
-        {
-            var worker = sender as System.ComponentModel.BackgroundWorker;
+            // Run export synchronously on main thread (required for Revit API)
+            // Use Application.DoEvents() to keep UI responsive
             var sheets = _config.SelectedSheets;
 
             for (int i = 0; i < sheets.Count; i++)
             {
-                if (!_isExporting) // Check cancel flag
+                if (_cancelRequested)
                     break;
 
-                _currentSheetIndex = i;
                 var sheet = sheets[i];
 
-                worker.ReportProgress(i, sheet);
+                // Update UI
+                _lblProgress.Text = $"Exporting {i + 1} of {sheets.Count}: {sheet.SheetNumber}";
+                _progressBar.Value = i;
+                UpdateGridRow(sheet, ExportStatus.Exporting, "Exporting...");
+                Application.DoEvents();
 
                 sheet.MarkExporting();
 
@@ -475,78 +469,80 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                     if (_config.ExportPdf)
                     {
                         var pdfFolder = _config.GetPdfFolder();
-                        pdfSuccess = _pdfExporter.ExportSheet(sheet, _config.PdfSettings,
-                            Path.Combine(pdfFolder, sheet.GeneratedFileName + ".pdf"));
+                        var pdfPath = Path.Combine(pdfFolder, sheet.GeneratedFileName + ".pdf");
+                        pdfSuccess = _pdfExporter.ExportSheet(sheet, _config.PdfSettings, pdfPath);
                     }
 
                     // DWG Export
                     if (_config.ExportDwg)
                     {
                         var dwgFolder = _config.GetDwgFolder();
-                        dwgSuccess = _dwgExporter.ExportSheet(sheet, _config.DwgSettings,
-                            Path.Combine(dwgFolder, sheet.GeneratedFileName));
+                        var dwgPath = Path.Combine(dwgFolder, sheet.GeneratedFileName + ".dwg");
+                        dwgSuccess = _dwgExporter.ExportSheet(sheet, _config.DwgSettings, dwgPath);
                     }
 
                     // Update status
                     if (pdfSuccess && dwgSuccess)
                     {
                         sheet.MarkSuccess("Exported successfully");
+                        UpdateGridRow(sheet, ExportStatus.Success, "Exported successfully");
                     }
                     else
                     {
-                        sheet.MarkFailed("Partial export failure");
+                        var failedFormats = new List<string>();
+                        if (!pdfSuccess) failedFormats.Add("PDF");
+                        if (!dwgSuccess) failedFormats.Add("DWG");
+                        var msg = $"Failed: {string.Join(", ", failedFormats)}";
+                        sheet.MarkFailed(msg);
+                        UpdateGridRow(sheet, ExportStatus.Failed, msg);
                     }
                 }
                 catch (Exception ex)
                 {
                     sheet.MarkFailed(ex.Message);
+                    UpdateGridRow(sheet, ExportStatus.Failed, ex.Message);
                     DebugLogger.Error($"Export failed for {sheet.SheetNumber}", ex);
                 }
 
                 _config.UpdateStatistics(sheet);
-                worker.ReportProgress(i + 1, sheet);
+                Application.DoEvents();
             }
+
+            // Complete export
+            ExportCompleted();
         }
 
-        private void ExportProgress(object sender, System.ComponentModel.ProgressChangedEventArgs e)
+        private void UpdateGridRow(SheetInfo sheet, ExportStatus status, string message)
         {
-            _progressBar.Value = e.ProgressPercentage;
-
-            var sheet = e.UserState as SheetInfo;
-            if (sheet != null)
+            foreach (DataGridViewRow row in _gridPreview.Rows)
             {
-                _lblProgress.Text = $"Exporting {e.ProgressPercentage} of {_config.SelectedSheets.Count}: {sheet.SheetNumber}";
-
-                // Update grid
-                foreach (DataGridViewRow row in _gridPreview.Rows)
+                if (row.Tag == sheet)
                 {
-                    if (row.Tag == sheet)
-                    {
-                        row.Cells[4].Value = sheet.Status.ToString();
-                        row.Cells[5].Value = sheet.StatusMessage;
+                    row.Cells[4].Value = status.ToString();
+                    row.Cells[5].Value = message;
 
-                        // Color code status
-                        switch (sheet.Status)
-                        {
-                            case ExportStatus.Success:
-                                row.DefaultCellStyle.ForeColor = UITheme.Colorx.Success;
-                                break;
-                            case ExportStatus.Failed:
-                                row.DefaultCellStyle.ForeColor = UITheme.Colorx.Error;
-                                break;
-                            case ExportStatus.Exporting:
-                                row.DefaultCellStyle.ForeColor = UITheme.Colorx.Info;
-                                break;
-                        }
-                        break;
+                    // Color code status
+                    switch (status)
+                    {
+                        case ExportStatus.Success:
+                            row.DefaultCellStyle.ForeColor = UITheme.Colorx.Success;
+                            break;
+                        case ExportStatus.Failed:
+                            row.DefaultCellStyle.ForeColor = UITheme.Colorx.Error;
+                            break;
+                        case ExportStatus.Exporting:
+                            row.DefaultCellStyle.ForeColor = UITheme.Colorx.Info;
+                            break;
+                        default:
+                            row.DefaultCellStyle.ForeColor = UITheme.Colorx.Text;
+                            break;
                     }
+                    break;
                 }
             }
-
-            Application.DoEvents();
         }
 
-        private void ExportCompleted(object sender, System.ComponentModel.RunWorkerCompletedEventArgs e)
+        private void ExportCompleted()
         {
             _isExporting = false;
             _config.CompleteExport();
@@ -574,8 +570,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         {
             if (ThemedMessageBox.Confirm("Cancel Export", "Are you sure you want to cancel the export?"))
             {
-                _isExporting = false;
-                _lblProgress.Text = "Export cancelled by user";
+                _cancelRequested = true;
+                _lblProgress.Text = "Cancelling...";
             }
         }
 
