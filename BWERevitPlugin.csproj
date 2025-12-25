@@ -138,9 +138,7 @@
     <Compile Include="Tools\SheetExport\Controls\FormatTab.cs">
       <SubType>UserControl</SubType>
     </Compile>
-    <Compile Include="Tools\SheetExport\Controls\NamingTab.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
+    <Compile Include="Tools\SheetExport\Controls\NamingTab.cs" />
     <Compile Include="Tools\SheetExport\Controls\SelectionTab.cs">
       <SubType>UserControl</SubType>
     </Compile>

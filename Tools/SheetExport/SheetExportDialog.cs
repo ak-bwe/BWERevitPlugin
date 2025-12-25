@@ -52,7 +52,7 @@ namespace BWERevitPlugin.Tools.SheetExport
             _pdfExporter = new PdfExporter(_doc);
             _dwgExporter = new DwgExporter(_doc);
 
-            UITheme.SetupForm(this, "BWE Sheet Export Tool", new Size(1200, 800));
+            UITheme.SetupForm(this, "BWE Sheet Export Tool", new Size(1600, 1000));
 
             BuildUI();
             WireEvents();
