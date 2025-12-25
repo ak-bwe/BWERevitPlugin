@@ -132,25 +132,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         {
             var options = new DWGExportOptions();
 
-            // Map to Revit 2024 ACADVersion enum
-            try
-            {
-                // Set to a safe default first
-                options.FileVersion = ACADVersion.Default;
-
-                // Try to set specific version if available
-                var acadVersionType = typeof(ACADVersion);
-                var versionField = acadVersionType.GetField(GetACADVersionName(settings.Version));
-                if (versionField != null)
-                {
-                    options.FileVersion = (ACADVersion)versionField.GetValue(null);
-                }
-            }
-            catch
-            {
-                // Fallback to default
-                options.FileVersion = ACADVersion.Default;
-            }
+            // Map to Revit 2024 ACADVersion enum - use direct mapping instead of reflection
+            options.FileVersion = MapToACADVersion(settings.Version);
 
             // Colors
             options.Colors = ExportColorMode.TrueColor;
@@ -181,19 +164,43 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Get ACAD version name for reflection
+        /// Map DwgVersion enum to Revit's ACADVersion enum
+        /// Direct mapping avoids reflection issues
         /// </summary>
-        private string GetACADVersionName(DwgVersion version)
+        private ACADVersion MapToACADVersion(DwgVersion version)
         {
             switch (version)
             {
-                case DwgVersion.V2018: return "R2018";
-                case DwgVersion.V2013: return "R2013";
-                case DwgVersion.V2010: return "R2010";
-                case DwgVersion.V2007: return "R2007";
-                case DwgVersion.V2004: return "R2004";
-                case DwgVersion.V2000: return "R2000";
-                default: return "Default";
+                case DwgVersion.V2018:
+                    return ACADVersion.R2018;
+                case DwgVersion.V2013:
+                    return ACADVersion.R2013;
+                case DwgVersion.V2010:
+                    return ACADVersion.R2010;
+                case DwgVersion.V2007:
+                    return ACADVersion.R2007;
+                case DwgVersion.V2004:
+                    // Revit 2024 may not have R2004, fall back to R2007
+                    try
+                    {
+                        return ACADVersion.R2007; // Safe fallback
+                    }
+                    catch
+                    {
+                        return ACADVersion.Default;
+                    }
+                case DwgVersion.V2000:
+                    // Revit 2024 may not have R2000, fall back to R2007
+                    try
+                    {
+                        return ACADVersion.R2007; // Safe fallback
+                    }
+                    catch
+                    {
+                        return ACADVersion.Default;
+                    }
+                default:
+                    return ACADVersion.Default;
             }
         }
 

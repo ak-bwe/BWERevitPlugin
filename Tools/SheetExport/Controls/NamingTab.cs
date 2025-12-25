@@ -67,9 +67,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 Padding = new Padding(UITheme.Metrics.OuterMargin)
             };
 
-            _mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35)); // Available params
-            _mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100)); // Controls
-            _mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65)); // Selected tokens + preview
+            // Fixed: Increased middle column width from 100 to 140 for button visibility
+            _mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30)); // Available params
+            _mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170)); // Controls - fixed width for buttons
+            _mainLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 70)); // Selected tokens + preview
 
             Controls.Add(_mainLayout);
 
@@ -158,28 +159,25 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         {
             _controlsPanel = new WinForms.Panel
             {
-                Dock = DockStyle.Fill
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(130, 0) // Ensure minimum width
             };
 
-            var layout = new TableLayoutPanel
+            // Use FlowLayoutPanel for simpler vertical stacking
+            var layout = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                RowCount = 5,
-                ColumnCount = 1,
-                Padding = new Padding(8)
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(5, 100, 5, 0), // Top padding to center vertically
+                AutoScroll = false
             };
-
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _btnAdd = new Button
             {
                 Text = "ADD →",
-                Dock = DockStyle.Fill,
-                Height = UITheme.Metrics.ButtonH
+                Size = new Size(138, UITheme.Metrics.ButtonH),
+                Margin = new Padding(0, 0, 0, 8)
             };
             UITheme.StyleButtonPrimary(_btnAdd);
             _btnAdd.Click += OnAddParameterClick;
@@ -187,9 +185,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _btnRemove = new Button
             {
                 Text = "REMOVE",
-                Dock = DockStyle.Fill,
-                Height = UITheme.Metrics.ButtonH,
-                Margin = new Padding(0, 12, 0, 0)
+                Size = new Size(138, UITheme.Metrics.ButtonH),
+                Margin = new Padding(0, 0, 0, 8)
             };
             UITheme.StyleButtonDanger(_btnRemove);
             _btnRemove.Click += OnRemoveClick;
@@ -197,9 +194,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _btnMoveUp = new Button
             {
                 Text = "▲ UP",
-                Dock = DockStyle.Fill,
-                Height = UITheme.Metrics.ButtonH,
-                Margin = new Padding(0, 8, 0, 0)
+                Size = new Size(138, UITheme.Metrics.ButtonH),
+                Margin = new Padding(0, 0, 0, 8)
             };
             UITheme.StyleButtonNeutral(_btnMoveUp);
             _btnMoveUp.Click += OnMoveUpClick;
@@ -207,18 +203,16 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _btnMoveDown = new Button
             {
                 Text = "▼ DOWN",
-                Dock = DockStyle.Fill,
-                Height = UITheme.Metrics.ButtonH,
-                Margin = new Padding(0, 8, 0, 0)
+                Size = new Size(138, UITheme.Metrics.ButtonH),
+                Margin = new Padding(0, 0, 0, 8)
             };
             UITheme.StyleButtonNeutral(_btnMoveDown);
             _btnMoveDown.Click += OnMoveDownClick;
 
-            layout.Controls.Add(new WinForms.Panel(), 0, 0); // Spacer
-            layout.Controls.Add(_btnAdd, 0, 1);
-            layout.Controls.Add(_btnRemove, 0, 2);
-            layout.Controls.Add(_btnMoveUp, 0, 3);
-            layout.Controls.Add(_btnMoveDown, 0, 4);
+            layout.Controls.Add(_btnAdd);
+            layout.Controls.Add(_btnRemove);
+            layout.Controls.Add(_btnMoveUp);
+            layout.Controls.Add(_btnMoveDown);
 
             _controlsPanel.Controls.Add(layout);
         }
@@ -404,7 +398,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private void RefreshAvailableParamsList()
         {
             var searchText = _txtParamSearch.Text.Trim();
-            var filtered = string.IsNullOrWhiteSpace(searchText)
+            var filtered = string.IsNullOrWhiteSpace(searchText) || searchText == "Search parameters..."
                 ? _availableParameters
                 : _paramService.SearchParameters(_availableParameters, searchText);
 

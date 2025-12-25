@@ -246,9 +246,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         {
             var suggestions = new List<string>();
 
-            // Analyze which parameters have unique values
-            var paramService = new ParameterService(null);
-            var availableParams = paramService.GetAvailableParameters(sheets);
+            // Get available parameters directly from sheets (no Document needed)
+            var availableParamNames = GetAvailableParametersFromSheets(sheets);
 
             // Suggest adding more specific parameters
             if (currentRule.Tokens.Count < 3)
@@ -269,12 +268,27 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             var hasRevision = currentRule.Tokens.Any(t =>
                 t.ParameterName.IndexOf("Revision", StringComparison.OrdinalIgnoreCase) >= 0);
 
-            if (!hasRevision && availableParams.Any(p => p.Name.IndexOf("Revision", StringComparison.OrdinalIgnoreCase) >= 0))
+            if (!hasRevision && availableParamNames.Any(p => p.IndexOf("Revision", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 suggestions.Add("Add 'Current Revision' to differentiate between revisions");
             }
 
             return suggestions;
+        }
+
+        /// <summary>
+        /// Extract available parameter names from sheets without needing Document
+        /// </summary>
+        private List<string> GetAvailableParametersFromSheets(List<SheetInfo> sheets)
+        {
+            if (sheets == null || !sheets.Any())
+                return new List<string>();
+
+            return sheets
+                .SelectMany(s => s.Parameters.Keys)
+                .Distinct()
+                .OrderBy(p => p)
+                .ToList();
         }
     }
 

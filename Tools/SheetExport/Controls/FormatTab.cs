@@ -31,14 +31,17 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private RadioButton _rdPdfOffset;
         private NumericUpDown _numPdfOffsetX;
         private NumericUpDown _numPdfOffsetY;
+
         private GroupBox _grpZoom;
         private RadioButton _rdZoomFit;
         private RadioButton _rdZoomCustom;
         private NumericUpDown _numZoomPercent;
+
         private GroupBox _grpHiddenLine;
         private RadioButton _rdVector;
         private RadioButton _rdRaster;
         private ComboBox _cmbRasterQuality;
+
         private ComboBox _cmbColors;
         private CheckBox _chkPdfLayers;
         private WinForms.Panel _pdfOptionsPanel;
@@ -97,7 +100,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.LeftToRight,
-                Padding = new Padding(20)
+                Padding = new Padding(20),
+                WrapContents = false
             };
 
             _chkExportPdf = new CheckBox
@@ -136,99 +140,293 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _tabPdf = new TabPage("PDF Settings");
             _tabDwg = new TabPage("DWG Settings");
 
-            BuildPdfSettings();
+            BuildPdfSettings();   // refactored to TableLayoutPanel
             BuildDwgSettings();
 
             _tabFormatSettings.TabPages.Add(_tabPdf);
             _tabFormatSettings.TabPages.Add(_tabDwg);
         }
 
+        /// <summary>
+        /// PDF tab refactored to use TableLayoutPanel to avoid cropping and to resize predictably.
+        /// Key principles:
+        /// - Scroll container handles overflow
+        /// - Content table AutoSize vertically, fills horizontally
+        /// - GroupBoxes AutoSize vertically (no fixed heights)
+        /// - Inner layouts AutoSize and Dock properly
+        /// </summary>
         private void BuildPdfSettings()
         {
+            // Scroll host
             var scroll = new WinForms.Panel
             {
                 Dock = DockStyle.Fill,
                 AutoScroll = true
             };
 
-            var layout = new FlowLayoutPanel
+            // Content wrapper to provide padding and stable width behaviour
+            var contentHost = new WinForms.Panel
             {
                 Dock = DockStyle.Top,
-                FlowDirection = FlowDirection.TopDown,
-                WrapContents = false,
                 AutoSize = true,
                 Padding = new Padding(20)
             };
 
-            // Paper Placement
+            // TableLayoutPanel for predictable vertical stacking
+            var table = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 0
+            };
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            // Helper to add a row (AutoSize)
+            void AddRow(Control ctrl)
+            {
+                ctrl.Margin = new Padding(0, 0, 0, 12);
+                ctrl.Dock = DockStyle.Top;
+
+                table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                table.Controls.Add(ctrl, 0, table.RowCount);
+                table.RowCount += 1;
+            }
+
+            // -----------------------
+            // Paper Placement Group
+            // -----------------------
             _grpPaperPlacement = new GroupBox
             {
                 Text = "Paper Placement",
-                Width = 700,
-                Height = 100,
-                Margin = new Padding(0, 0, 0, 12)
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top
             };
-            var ppLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10) };
-            _rdPdfCenter = new RadioButton { Text = "Center", Checked = true, AutoSize = true };
-            _rdPdfOffset = new RadioButton { Text = "Offset (mm):", AutoSize = true, Margin = new Padding(20, 0, 5, 0) };
-            _numPdfOffsetX = new NumericUpDown { Width = 60, Value = 0, Maximum = 100, Enabled = false };
-            _numPdfOffsetY = new NumericUpDown { Width = 60, Value = 0, Maximum = 100, Enabled = false };
+
+            var ppLayout = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(10),
+                WrapContents = true
+            };
+
+            _rdPdfCenter = new RadioButton
+            {
+                Text = "Center",
+                Checked = true,
+                AutoSize = true
+            };
+
+            _rdPdfOffset = new RadioButton
+            {
+                Text = "Offset (mm):",
+                AutoSize = true,
+                Margin = new Padding(20, 0, 5, 0)
+            };
+
+            _numPdfOffsetX = new NumericUpDown
+            {
+                Width = 60,
+                Value = 0,
+                Maximum = 100,
+                Enabled = false
+            };
+
+            _numPdfOffsetY = new NumericUpDown
+            {
+                Width = 60,
+                Value = 0,
+                Maximum = 100,
+                Enabled = false
+            };
+
             _rdPdfOffset.CheckedChanged += (s, e) =>
             {
                 _numPdfOffsetX.Enabled = _rdPdfOffset.Checked;
                 _numPdfOffsetY.Enabled = _rdPdfOffset.Checked;
             };
+
             ppLayout.Controls.AddRange(new Control[] { _rdPdfCenter, _rdPdfOffset, _numPdfOffsetX, _numPdfOffsetY });
             _grpPaperPlacement.Controls.Add(ppLayout);
 
-            // Zoom
+            AddRow(_grpPaperPlacement);
+
+            // -----------------------
+            // Zoom Group
+            // -----------------------
             _grpZoom = new GroupBox
             {
                 Text = "Zoom",
-                Width = 700,
-                Height = 80,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top,
                 Margin = new Padding(0, 0, 0, 12)
             };
-            var zLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10) };
-            _rdZoomFit = new RadioButton { Text = "Fit to Page", Checked = true, AutoSize = true };
-            _rdZoomCustom = new RadioButton { Text = "Custom:", AutoSize = true, Margin = new Padding(20, 0, 5, 0) };
-            _numZoomPercent = new NumericUpDown { Width = 80, Value = 100, Minimum = 10, Maximum = 1000, Enabled = false };
-            var lblPercent = new Label { Text = "%", AutoSize = true };
+
+            var zLayout = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(10),
+                WrapContents = true
+            };
+
+            _rdZoomFit = new RadioButton
+            {
+                Text = "Fit to Page",
+                Checked = true,
+                AutoSize = true
+            };
+
+            _rdZoomCustom = new RadioButton
+            {
+                Text = "Custom:",
+                AutoSize = true,
+                Margin = new Padding(20, 0, 5, 0)
+            };
+
+            _numZoomPercent = new NumericUpDown
+            {
+                Width = 80,
+                Value = 100,
+                Minimum = 10,
+                Maximum = 1000,
+                Enabled = false
+            };
+
+            var lblPercent = new Label
+            {
+                Text = "%",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
             _rdZoomCustom.CheckedChanged += (s, e) => _numZoomPercent.Enabled = _rdZoomCustom.Checked;
+
             zLayout.Controls.AddRange(new Control[] { _rdZoomFit, _rdZoomCustom, _numZoomPercent, lblPercent });
             _grpZoom.Controls.Add(zLayout);
 
+            AddRow(_grpZoom);
+
+            // -----------------------
             // Hidden Line Processing
+            // -----------------------
             _grpHiddenLine = new GroupBox
             {
                 Text = "Hidden Line Views",
-                Width = 700,
-                Height = 100,
-                Margin = new Padding(0, 0, 0, 12)
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top
             };
-            var hlLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(10) };
-            _rdVector = new RadioButton { Text = "Vector Processing (recommended)", Checked = true, AutoSize = true };
-            var rasterPanel = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true };
-            _rdRaster = new RadioButton { Text = "Raster Processing - Quality:", AutoSize = true };
-            _cmbRasterQuality = new ComboBox { Width = 100, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
+
+            var hlLayout = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                Padding = new Padding(10),
+                WrapContents = false
+            };
+
+            _rdVector = new RadioButton
+            {
+                Text = "Vector Processing (recommended)",
+                Checked = true,
+                AutoSize = true
+            };
+
+            var rasterRow = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = true
+            };
+
+            _rdRaster = new RadioButton
+            {
+                Text = "Raster Processing - Quality:",
+                AutoSize = true
+            };
+
+            _cmbRasterQuality = new ComboBox
+            {
+                Width = 120,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Enabled = false
+            };
             _cmbRasterQuality.Items.AddRange(new[] { "Low", "Medium", "High" });
             _cmbRasterQuality.SelectedIndex = 0;
+
             _rdRaster.CheckedChanged += (s, e) => _cmbRasterQuality.Enabled = _rdRaster.Checked;
-            rasterPanel.Controls.AddRange(new Control[] { _rdRaster, _cmbRasterQuality });
-            hlLayout.Controls.AddRange(new Control[] { _rdVector, rasterPanel });
+
+            rasterRow.Controls.AddRange(new Control[] { _rdRaster, _cmbRasterQuality });
+
+            hlLayout.Controls.AddRange(new Control[] { _rdVector, rasterRow });
             _grpHiddenLine.Controls.Add(hlLayout);
 
-            // Colors
-            var colorPanel = new FlowLayoutPanel { Width = 700, Height = 40, Margin = new Padding(0, 0, 0, 12) };
-            var lblColors = new Label { Text = "Colors:", Width = 100, TextAlign = ContentAlignment.MiddleLeft };
-            _cmbColors = new ComboBox { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+            AddRow(_grpHiddenLine);
+
+            // -----------------------
+            // Colors row (label + combobox) using a 2-column table for clean alignment
+            // -----------------------
+            var colorsRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2
+            };
+            colorsRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            colorsRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            var lblColors = new Label
+            {
+                Text = "Colors:",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 6, 12, 0)
+            };
+
+            _cmbColors = new ComboBox
+            {
+                Width = 180,
+                DropDownStyle = ComboBoxStyle.DropDownList
+            };
             _cmbColors.Items.AddRange(new[] { "Color", "Grayscale", "Black & White" });
             _cmbColors.SelectedIndex = 0;
-            colorPanel.Controls.AddRange(new Control[] { lblColors, _cmbColors });
 
-            // PDF Options
-            _pdfOptionsPanel = new WinForms.Panel { Width = 700, AutoSize = true };
-            var optLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(10) };
+            colorsRow.Controls.Add(lblColors, 0, 0);
+            colorsRow.Controls.Add(_cmbColors, 1, 0);
+
+            AddRow(colorsRow);
+
+            // -----------------------
+            // PDF Options panel (checkbox stack)
+            // -----------------------
+            _pdfOptionsPanel = new WinForms.Panel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink
+            };
+
+            var optLayout = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(10)
+            };
+
             var chkViewLinks = new CheckBox { Text = "View links in blue (color prints only)", Checked = true, AutoSize = true, Tag = "ViewLinksInBlue" };
             var chkHideRef = new CheckBox { Text = "Hide ref/work planes", Checked = true, AutoSize = true, Tag = "HideRefWorkPlanes" };
             var chkHideTags = new CheckBox { Text = "Hide unreferenced view tags", Checked = true, AutoSize = true, Tag = "HideUnreferencedViewTags" };
@@ -236,12 +434,29 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             var chkHideCrop = new CheckBox { Text = "Hide crop boundaries", Checked = true, AutoSize = true, Tag = "HideCropBoundaries" };
             var chkReplaceHalftone = new CheckBox { Text = "Replace halftone with thin lines", Checked = false, AutoSize = true, Tag = "ReplaceHalftoneWithThinLines" };
             var chkMaskLines = new CheckBox { Text = "Region edges mask coincident lines", Checked = false, AutoSize = true, Tag = "RegionEdgesMaskCoincidentLines" };
-            _chkPdfLayers = new CheckBox { Text = "Export with PDF layers (Revit categories)", Checked = false, AutoSize = true, Font = UITheme.Fonts.Button, ForeColor = UITheme.Colorx.PrimaryLime, Tag = "ExportWithLayers" };
-            optLayout.Controls.AddRange(new Control[] { chkViewLinks, chkHideRef, chkHideTags, chkHideScope, chkHideCrop, chkReplaceHalftone, chkMaskLines, _chkPdfLayers });
+
+            _chkPdfLayers = new CheckBox
+            {
+                Text = "Export with PDF layers (Revit categories)",
+                Checked = false,
+                AutoSize = true,
+                Font = UITheme.Fonts.Button,
+                ForeColor = UITheme.Colorx.PrimaryLime,
+                Tag = "ExportWithLayers"
+            };
+
+            optLayout.Controls.AddRange(new Control[]
+            {
+                chkViewLinks, chkHideRef, chkHideTags, chkHideScope, chkHideCrop, chkReplaceHalftone, chkMaskLines, _chkPdfLayers
+            });
+
             _pdfOptionsPanel.Controls.Add(optLayout);
 
-            layout.Controls.AddRange(new Control[] { _grpPaperPlacement, _grpZoom, _grpHiddenLine, colorPanel, _pdfOptionsPanel });
-            scroll.Controls.Add(layout);
+            AddRow(_pdfOptionsPanel);
+
+            // Assemble
+            contentHost.Controls.Add(table);
+            scroll.Controls.Add(contentHost);
             _tabPdf.Controls.Add(scroll);
         }
 
