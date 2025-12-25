@@ -20,6 +20,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private readonly SheetExportConfig _config;
         private readonly ParameterService _paramService;
         private readonly NamingEngine _namingEngine;
+        private readonly SheetCollector _sheetCollector;
         private SelectionTab _selectionTab; // Reference to update previews
 
         // UI Controls
@@ -40,11 +41,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
         private List<ParameterInfo> _availableParameters;
 
-        public NamingTab(SheetExportConfig config, ParameterService paramService, NamingEngine namingEngine)
+        public NamingTab(SheetExportConfig config, ParameterService paramService, NamingEngine namingEngine, SheetCollector sheetCollector)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _paramService = paramService ?? throw new ArgumentNullException(nameof(paramService));
             _namingEngine = namingEngine ?? throw new ArgumentNullException(nameof(namingEngine));
+            _sheetCollector = sheetCollector ?? throw new ArgumentNullException(nameof(sheetCollector));
 
             _availableParameters = new List<ParameterInfo>();
 
@@ -376,6 +378,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         {
             try
             {
+                // Load full parameters for all sheets (lazy load - only happens once)
+                _sheetCollector.LoadAllParameters(_config.AllSheets);
+
                 _availableParameters = _paramService.GetAvailableParameters(_config.AllSheets);
                 RefreshAvailableParamsList();
 

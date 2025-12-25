@@ -8,10 +8,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 {
     /// <summary>
     /// Service for collecting and filtering sheets from Revit documents
+    /// Optimized for fast initial load
     /// </summary>
     public class SheetCollector
     {
         private readonly Document _doc;
+        private List<SheetInfo> _cachedSheets = null;
 
         public SheetCollector(Document doc)
         {
@@ -19,30 +21,37 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Get all sheets in the document
+        /// Get all sheets in the document - FAST initial load
         /// </summary>
         public List<SheetInfo> GetAllSheets()
         {
+            // Return cached sheets if available
+            if (_cachedSheets != null)
+                return _cachedSheets;
+
             DebugLogger.LogSection("COLLECTING SHEETS");
             DebugLogger.Info("Retrieving all sheets from document...");
 
             var sheets = new List<SheetInfo>();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
 
             try
             {
                 var collector = new FilteredElementCollector(_doc)
                     .OfClass(typeof(ViewSheet))
                     .Cast<ViewSheet>()
-                    .Where(s => !s.IsTemplate); // Exclude sheet templates
+                    .Where(s => !s.IsTemplate)
+                    .ToList(); // Execute query once
 
-                int count = 0;
+                DebugLogger.Debug($"Found {collector.Count} ViewSheets in {sw.ElapsedMilliseconds}ms");
+
                 foreach (var sheet in collector)
                 {
                     try
                     {
+                        // Fast load - only essential properties
                         var sheetInfo = SheetInfo.FromViewSheet(sheet, _doc);
                         sheets.Add(sheetInfo);
-                        count++;
                     }
                     catch (Exception ex)
                     {
@@ -50,7 +59,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                     }
                 }
 
-                DebugLogger.Info($"Successfully collected {count} sheets");
+                sw.Stop();
+                DebugLogger.Info($"Successfully collected {sheets.Count} sheets in {sw.ElapsedMilliseconds}ms");
             }
             catch (Exception ex)
             {
@@ -58,7 +68,54 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 throw;
             }
 
-            return sheets.OrderBy(s => s.SheetNumber).ToList();
+            _cachedSheets = sheets.OrderBy(s => s.SheetNumber).ToList();
+            return _cachedSheets;
+        }
+
+        /// <summary>
+        /// Load parameters for all sheets (call when entering Naming tab)
+        /// </summary>
+        public void LoadAllParameters(List<SheetInfo> sheets)
+        {
+            DebugLogger.Debug("Loading parameters for sheets...");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            foreach (var sheet in sheets)
+            {
+                if (!sheet.AreParametersLoaded)
+                {
+                    sheet.LoadParameters(_doc);
+                }
+            }
+
+            sw.Stop();
+            DebugLogger.Debug($"Loaded parameters for {sheets.Count} sheets in {sw.ElapsedMilliseconds}ms");
+        }
+
+        /// <summary>
+        /// Load parameters for selected sheets only (more efficient)
+        /// </summary>
+        public void LoadParametersForSelected(List<SheetInfo> sheets)
+        {
+            var selected = sheets.Where(s => s.IsSelected && !s.AreParametersLoaded).ToList();
+
+            if (!selected.Any())
+                return;
+
+            DebugLogger.Debug($"Loading parameters for {selected.Count} selected sheets...");
+
+            foreach (var sheet in selected)
+            {
+                sheet.LoadParameters(_doc);
+            }
+        }
+
+        /// <summary>
+        /// Clear cached sheets (call if document changes)
+        /// </summary>
+        public void ClearCache()
+        {
+            _cachedSheets = null;
         }
 
         /// <summary>
@@ -68,7 +125,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         {
             DebugLogger.Debug("Retrieving View/Sheet Sets...");
 
-            var sets = new List<string> { "All" }; // Default option
+            var sets = new List<string> { "All" };
 
             try
             {
@@ -95,6 +152,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
         /// <summary>
         /// Get sheets in a specific View/Sheet Set
+        /// Uses cached sheets - does not reload
         /// </summary>
         public List<SheetInfo> GetSheetsInViewSet(string viewSetName)
         {
@@ -127,6 +185,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                     }
                 }
 
+                // Use cached sheets
                 var allSheets = GetAllSheets();
                 var filteredSheets = allSheets.Where(s => sheetIds.Contains(s.Id)).ToList();
 
@@ -237,7 +296,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
         /// <summary>
         /// Validate that sheets still exist in the document
-        /// (useful if document has changed)
         /// </summary>
         public List<SheetInfo> ValidateSheets(List<SheetInfo> sheets)
         {
@@ -267,7 +325,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Get document statistics
+        /// Get document statistics - uses cache
         /// </summary>
         public (int totalSheets, int placeholderSheets, int exportableSheets) GetSheetStatistics()
         {

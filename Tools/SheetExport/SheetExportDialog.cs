@@ -92,7 +92,7 @@ namespace BWERevitPlugin.Tools.SheetExport
                 Dock = DockStyle.Fill
             };
 
-            _namingTab = new NamingTab(_config, _paramService, _namingEngine)
+            _namingTab = new NamingTab(_config, _paramService, _namingEngine, _sheetCollector)
             {
                 Dock = DockStyle.Fill
             };
