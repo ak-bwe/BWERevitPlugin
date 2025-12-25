@@ -6,6 +6,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Models
 {
     /// <summary>
     /// Represents a single sheet with its metadata, parameters, and export status
+    /// OPTIMIZED: No per-sheet queries during initial load
     /// </summary>
     public class SheetInfo
     {
@@ -42,109 +43,15 @@ namespace BWERevitPlugin.Tools.SheetExport.Models
             Status = ExportStatus.Pending;
             StatusMessage = string.Empty;
             GeneratedFileName = string.Empty;
-        }
-
-        /// <summary>
-        /// Create SheetInfo from a Revit ViewSheet - FAST mode for initial load
-        /// Only extracts essential data: SheetNumber, SheetName, Size, Revision
-        /// </summary>
-        public static SheetInfo FromViewSheet(ViewSheet sheet, Document doc)
-        {
-            if (sheet == null)
-                throw new ArgumentNullException(nameof(sheet));
-
-            var info = new SheetInfo
-            {
-                Id = sheet.Id,
-                SheetNumber = sheet.SheetNumber ?? string.Empty,
-                SheetName = sheet.Name ?? string.Empty,
-                IsPlaceholder = sheet.IsPlaceholder,
-                _parametersLoaded = false
-            };
-
-            // Get sheet size from title block FAMILY name (fast - single query)
-            info.Size = GetSheetSizeFromTitleBlockFamily(sheet, doc);
-
-            // Get current revision (fast - direct property access)
-            info.Revision = GetCurrentRevision(sheet, doc);
-
-            return info;
-        }
-
-        /// <summary>
-        /// Get sheet size from title block FAMILY name
-        /// Family names contain size like "A3", "A2", "A1", "A0", "A0+"
-        /// </summary>
-        private static string GetSheetSizeFromTitleBlockFamily(ViewSheet sheet, Document doc)
-        {
-            try
-            {
-                // Single query to get title block
-                var collector = new FilteredElementCollector(doc, sheet.Id)
-                    .OfCategory(BuiltInCategory.OST_TitleBlocks)
-                    .WhereElementIsNotElementType();
-
-                var titleBlock = collector.FirstElement();
-                if (titleBlock == null)
-                    return "No Title Block";
-
-                // Get the family name
-                var typeId = titleBlock.GetTypeId();
-                if (typeId == ElementId.InvalidElementId)
-                    return "Unknown";
-
-                var titleBlockType = doc.GetElement(typeId) as FamilySymbol;
-                if (titleBlockType?.Family == null)
-                    return "Unknown";
-
-                var familyName = titleBlockType.Family.Name;
-
-                // Extract size from family name
-                // Look for patterns like "A0+", "A0", "A1", "A2", "A3", "A4"
-                string[] sizes = { "A0+", "A0", "A1", "A2", "A3", "A4", "A5" };
-
-                foreach (var size in sizes)
-                {
-                    if (familyName.IndexOf(size, StringComparison.OrdinalIgnoreCase) >= 0)
-                        return size;
-                }
-
-                // If no standard size found, return family name (might be custom)
-                // Truncate if too long
-                if (familyName.Length > 15)
-                    return familyName.Substring(0, 15) + "...";
-
-                return familyName;
-            }
-            catch
-            {
-                return "Unknown";
-            }
-        }
-
-        /// <summary>
-        /// Get current revision - fast method
-        /// </summary>
-        private static string GetCurrentRevision(ViewSheet sheet, Document doc)
-        {
-            try
-            {
-                var revisions = sheet.GetAllRevisionIds();
-                if (revisions.Count > 0)
-                {
-                    var latestRevision = doc.GetElement(revisions[revisions.Count - 1]) as Revision;
-                    return latestRevision?.RevisionNumber ?? string.Empty;
-                }
-            }
-            catch { }
-
-            return string.Empty;
+            Size = string.Empty;
+            Revision = string.Empty;
         }
 
         /// <summary>
         /// Load full parameters - call this only when needed (e.g., on Naming tab)
+        /// Overload that accepts pre-built title block dictionary for efficiency
         /// </summary>
-        public void LoadParameters(Document doc)
+        public void LoadParameters(Document doc, Dictionary<ElementId, Element> titleBlocksBySheetId = null)
         {
             if (_parametersLoaded)
                 return;
@@ -153,7 +60,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Models
             if (sheet == null)
                 return;
 
-            ExtractParameters(sheet, doc);
+            ExtractParameters(sheet, doc, titleBlocksBySheetId);
             _parametersLoaded = true;
         }
 
@@ -163,9 +70,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Models
         public bool AreParametersLoaded => _parametersLoaded;
 
         /// <summary>
-        /// Extract all parameters from the sheet - SLOW, only call when needed
+        /// Extract all parameters from the sheet
+        /// Uses pre-built title block dictionary if available
         /// </summary>
-        private void ExtractParameters(ViewSheet sheet, Document doc)
+        private void ExtractParameters(ViewSheet sheet, Document doc, Dictionary<ElementId, Element> titleBlocksBySheetId)
         {
             if (sheet == null) return;
 
@@ -195,10 +103,22 @@ namespace BWERevitPlugin.Tools.SheetExport.Models
                 }
             }
 
-            // Title block parameters
+            // Title block parameters - use pre-built dictionary if available
             try
             {
-                var titleBlock = GetTitleBlock(sheet, doc);
+                Element titleBlock = null;
+
+                // Try to get from pre-built dictionary first (fast)
+                if (titleBlocksBySheetId != null && titleBlocksBySheetId.TryGetValue(sheet.Id, out titleBlock))
+                {
+                    // Got it from cache - no query needed
+                }
+                else
+                {
+                    // Fallback to query (only if dictionary not provided)
+                    titleBlock = GetTitleBlock(sheet, doc);
+                }
+
                 if (titleBlock != null)
                 {
                     // Title block instance parameters
@@ -248,7 +168,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Models
         }
 
         /// <summary>
-        /// Get title block element from sheet
+        /// Get title block element from sheet (fallback method)
         /// </summary>
         private static Element GetTitleBlock(ViewSheet sheet, Document doc)
         {

@@ -8,12 +8,17 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 {
     /// <summary>
     /// Service for collecting and filtering sheets from Revit documents
-    /// Optimized for fast initial load
+    /// OPTIMIZED: Uses single bulk queries instead of per-sheet queries
     /// </summary>
     public class SheetCollector
     {
         private readonly Document _doc;
         private List<SheetInfo> _cachedSheets = null;
+
+        // Pre-built lookup dictionaries (built once, used for all sheets)
+        private Dictionary<ElementId, Element> _titleBlocksBySheetId = null;
+        private Dictionary<ElementId, string> _titleBlockSizesBySheetId = null;
+        private Dictionary<ElementId, Revision> _revisionsById = null;
 
         public SheetCollector(Document doc)
         {
@@ -22,6 +27,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
         /// <summary>
         /// Get all sheets in the document - FAST initial load
+        /// Uses bulk queries for title blocks and revisions
         /// </summary>
         public List<SheetInfo> GetAllSheets()
         {
@@ -37,20 +43,25 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
             try
             {
-                var collector = new FilteredElementCollector(_doc)
+                // STEP 1: Build lookup dictionaries ONCE (this is the key optimization)
+                BuildLookupDictionaries();
+                DebugLogger.Debug($"Built lookup dictionaries in {sw.ElapsedMilliseconds}ms");
+
+                // STEP 2: Get all ViewSheets in ONE query
+                var viewSheets = new FilteredElementCollector(_doc)
                     .OfClass(typeof(ViewSheet))
                     .Cast<ViewSheet>()
                     .Where(s => !s.IsTemplate)
-                    .ToList(); // Execute query once
+                    .ToList();
 
-                DebugLogger.Debug($"Found {collector.Count} ViewSheets in {sw.ElapsedMilliseconds}ms");
+                DebugLogger.Debug($"Found {viewSheets.Count} ViewSheets in {sw.ElapsedMilliseconds}ms");
 
-                foreach (var sheet in collector)
+                // STEP 3: Create SheetInfo objects using pre-built lookups (NO per-sheet queries)
+                foreach (var sheet in viewSheets)
                 {
                     try
                     {
-                        // Fast load - only essential properties
-                        var sheetInfo = SheetInfo.FromViewSheet(sheet, _doc);
+                        var sheetInfo = CreateSheetInfoFast(sheet);
                         sheets.Add(sheetInfo);
                     }
                     catch (Exception ex)
@@ -73,6 +84,155 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
+        /// Build all lookup dictionaries in bulk - ONE query per element type
+        /// This is the key optimization: 2-3 queries total instead of 800+ queries
+        /// </summary>
+        private void BuildLookupDictionaries()
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+
+            // QUERY 1: Get ALL title blocks in the document (ONE query)
+            _titleBlocksBySheetId = new Dictionary<ElementId, Element>();
+            _titleBlockSizesBySheetId = new Dictionary<ElementId, string>();
+
+            var allTitleBlocks = new FilteredElementCollector(_doc)
+                .OfCategory(BuiltInCategory.OST_TitleBlocks)
+                .WhereElementIsNotElementType()
+                .ToElements();
+
+            DebugLogger.Debug($"Found {allTitleBlocks.Count} title blocks in {sw.ElapsedMilliseconds}ms");
+
+            // Build a cache of FamilySymbol names to avoid repeated GetElement calls
+            var familySymbolCache = new Dictionary<ElementId, string>();
+
+            foreach (var titleBlock in allTitleBlocks)
+            {
+                var ownerViewId = titleBlock.OwnerViewId;
+                if (ownerViewId != null && ownerViewId != ElementId.InvalidElementId)
+                {
+                    // Store the title block element
+                    if (!_titleBlocksBySheetId.ContainsKey(ownerViewId))
+                    {
+                        _titleBlocksBySheetId[ownerViewId] = titleBlock;
+
+                        // Pre-compute the size string
+                        var size = GetSizeFromTitleBlock(titleBlock, familySymbolCache);
+                        _titleBlockSizesBySheetId[ownerViewId] = size;
+                    }
+                }
+            }
+
+            DebugLogger.Debug($"Mapped {_titleBlocksBySheetId.Count} title blocks to sheets in {sw.ElapsedMilliseconds}ms");
+
+            // QUERY 2: Get ALL revisions in the document (ONE query)
+            _revisionsById = new Dictionary<ElementId, Revision>();
+
+            var allRevisions = new FilteredElementCollector(_doc)
+                .OfClass(typeof(Revision))
+                .Cast<Revision>()
+                .ToList();
+
+            foreach (var revision in allRevisions)
+            {
+                _revisionsById[revision.Id] = revision;
+            }
+
+            DebugLogger.Debug($"Cached {_revisionsById.Count} revisions in {sw.ElapsedMilliseconds}ms");
+        }
+
+        /// <summary>
+        /// Extract size string from title block using cached family symbol names
+        /// </summary>
+        private string GetSizeFromTitleBlock(Element titleBlock, Dictionary<ElementId, string> familySymbolCache)
+        {
+            try
+            {
+                var typeId = titleBlock.GetTypeId();
+                if (typeId == ElementId.InvalidElementId)
+                    return "Unknown";
+
+                // Check cache first
+                if (!familySymbolCache.TryGetValue(typeId, out string familyName))
+                {
+                    var titleBlockType = _doc.GetElement(typeId) as FamilySymbol;
+                    familyName = titleBlockType?.Family?.Name ?? "Unknown";
+                    familySymbolCache[typeId] = familyName;
+                }
+
+                // Extract size from family name
+                string[] sizes = { "A0+", "A0", "A1", "A2", "A3", "A4", "A5" };
+                foreach (var size in sizes)
+                {
+                    if (familyName.IndexOf(size, StringComparison.OrdinalIgnoreCase) >= 0)
+                        return size;
+                }
+
+                // Return truncated family name if no standard size found
+                if (familyName.Length > 15)
+                    return familyName.Substring(0, 15) + "...";
+
+                return familyName;
+            }
+            catch
+            {
+                return "Unknown";
+            }
+        }
+
+        /// <summary>
+        /// Create SheetInfo using pre-built lookup dictionaries - NO per-sheet queries
+        /// </summary>
+        private SheetInfo CreateSheetInfoFast(ViewSheet sheet)
+        {
+            var info = new SheetInfo
+            {
+                Id = sheet.Id,
+                SheetNumber = sheet.SheetNumber ?? string.Empty,
+                SheetName = sheet.Name ?? string.Empty,
+                IsPlaceholder = sheet.IsPlaceholder
+            };
+
+            // Get size from pre-built dictionary (instant lookup)
+            if (_titleBlockSizesBySheetId.TryGetValue(sheet.Id, out string size))
+            {
+                info.Size = size;
+            }
+            else
+            {
+                info.Size = "No Title Block";
+            }
+
+            // Get revision using pre-built dictionary (instant lookup)
+            info.Revision = GetRevisionFast(sheet);
+
+            return info;
+        }
+
+        /// <summary>
+        /// Get current revision using pre-built revision cache
+        /// </summary>
+        private string GetRevisionFast(ViewSheet sheet)
+        {
+            try
+            {
+                var revisionIds = sheet.GetAllRevisionIds();
+                if (revisionIds.Count > 0)
+                {
+                    var latestRevisionId = revisionIds[revisionIds.Count - 1];
+
+                    // Use cached revision instead of GetElement call
+                    if (_revisionsById.TryGetValue(latestRevisionId, out Revision revision))
+                    {
+                        return revision.RevisionNumber ?? string.Empty;
+                    }
+                }
+            }
+            catch { }
+
+            return string.Empty;
+        }
+
+        /// <summary>
         /// Load parameters for all sheets (call when entering Naming tab)
         /// </summary>
         public void LoadAllParameters(List<SheetInfo> sheets)
@@ -80,11 +240,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             DebugLogger.Debug("Loading parameters for sheets...");
             var sw = System.Diagnostics.Stopwatch.StartNew();
 
+            // Pass the pre-built title block dictionary for efficient parameter loading
             foreach (var sheet in sheets)
             {
                 if (!sheet.AreParametersLoaded)
                 {
-                    sheet.LoadParameters(_doc);
+                    sheet.LoadParameters(_doc, _titleBlocksBySheetId);
                 }
             }
 
@@ -106,7 +267,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
             foreach (var sheet in selected)
             {
-                sheet.LoadParameters(_doc);
+                sheet.LoadParameters(_doc, _titleBlocksBySheetId);
             }
         }
 
@@ -116,6 +277,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         public void ClearCache()
         {
             _cachedSheets = null;
+            _titleBlocksBySheetId = null;
+            _titleBlockSizesBySheetId = null;
+            _revisionsById = null;
         }
 
         /// <summary>
@@ -334,6 +498,18 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             var exportable = GetNonPlaceholderSheets(allSheets);
 
             return (allSheets.Count, placeholders.Count, exportable.Count);
+        }
+
+        /// <summary>
+        /// Get the pre-built title blocks dictionary (for use by SheetInfo parameter loading)
+        /// </summary>
+        public Dictionary<ElementId, Element> GetTitleBlocksDictionary()
+        {
+            if (_titleBlocksBySheetId == null)
+            {
+                BuildLookupDictionaries();
+            }
+            return _titleBlocksBySheetId;
         }
     }
 }
