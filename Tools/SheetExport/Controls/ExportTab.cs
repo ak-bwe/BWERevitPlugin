@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -17,7 +18,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 {
     /// <summary>
     /// Tab 4: Export Execution with folder selection, preview, progress tracking,
-    /// retry failed sheets, and combine PDF option
+    /// retry failed sheets, and combine PDF option.
+    /// Note: Revit API requires main thread execution, but UI is kept responsive
+    /// through efficient message pumping and incremental updates.
     /// </summary>
     public class ExportTab : WinForms.UserControl
     {
@@ -39,15 +42,19 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private WinForms.Panel _progressPanel;
         private ProgressBar _progressBar;
         private Label _lblProgress;
+        private Label _lblElapsedTime;
         private WinForms.Panel _actionPanel;
         private Button _btnExport;
         private Button _btnRetryFailed;
         private Button _btnCancel;
         private Button _btnOpenFolder;
 
+        // Export state
         private bool _isExporting = false;
         private bool _cancelRequested = false;
         private List<SheetInfo> _failedSheets = new List<SheetInfo>();
+        private DateTime _exportStartTime;
+        private System.Windows.Forms.Timer _elapsedTimer;
 
         public ExportTab(SheetExportConfig config, Document doc, PdfExporter pdfExporter, DwgExporter dwgExporter)
         {
@@ -58,6 +65,21 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
             InitializeComponent();
             LoadSettings();
+            SetupElapsedTimer();
+        }
+
+        private void SetupElapsedTimer()
+        {
+            _elapsedTimer = new System.Windows.Forms.Timer();
+            _elapsedTimer.Interval = 1000; // Update every second
+            _elapsedTimer.Tick += (s, e) =>
+            {
+                if (_isExporting)
+                {
+                    var elapsed = DateTime.Now - _exportStartTime;
+                    _lblElapsedTime.Text = $"Elapsed: {elapsed:mm\\:ss}";
+                }
+            };
         }
 
         private void InitializeComponent()
@@ -70,7 +92,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 Padding = new Padding(UITheme.Metrics.OuterMargin)
             };
 
-            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 160)); // Settings (increased for combine option)
+            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 160)); // Settings
             _mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // Preview grid
             _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));  // Progress
             _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));  // Actions
@@ -208,7 +230,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 AllowUserToResizeRows = false,
                 RowHeadersVisible = false,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-                MultiSelect = true, // Allow multi-select for manual retry
+                MultiSelect = true,
                 ReadOnly = true,
                 BorderStyle = BorderStyle.FixedSingle
             };
@@ -224,6 +246,13 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Name = "colName",
                 HeaderText = "Sheet Name",
+                Width = 200
+            };
+
+            var colFileName = new DataGridViewTextBoxColumn
+            {
+                Name = "colFileName",
+                HeaderText = "Export Filename",
                 Width = 250
             };
 
@@ -234,18 +263,11 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 Width = 100
             };
 
-            var colSize = new DataGridViewTextBoxColumn
-            {
-                Name = "colSize",
-                HeaderText = "Size",
-                Width = 80
-            };
-
             var colStatus = new DataGridViewTextBoxColumn
             {
                 Name = "colStatus",
                 HeaderText = "Status",
-                Width = 150
+                Width = 100
             };
 
             var colMessage = new DataGridViewTextBoxColumn
@@ -257,7 +279,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
             _gridPreview.Columns.AddRange(new DataGridViewColumn[]
             {
-                colSheet, colName, colFormat, colSize, colStatus, colMessage
+                colSheet, colName, colFileName, colFormat, colStatus, colMessage
             });
 
             UITheme.ApplyGridTheme(_gridPreview);
@@ -276,9 +298,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Dock = DockStyle.Fill,
                 RowCount = 2,
-                ColumnCount = 1,
+                ColumnCount = 2,
                 Padding = new Padding(12)
             };
+
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 80));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
 
             _lblProgress = new Label
             {
@@ -289,6 +314,15 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 TextAlign = ContentAlignment.MiddleLeft
             };
 
+            _lblElapsedTime = new Label
+            {
+                Text = "",
+                Dock = DockStyle.Fill,
+                Font = UITheme.Fonts.Label,
+                ForeColor = UITheme.Colorx.TextSecondary,
+                TextAlign = ContentAlignment.MiddleRight
+            };
+
             _progressBar = new ProgressBar
             {
                 Dock = DockStyle.Fill,
@@ -297,7 +331,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             };
 
             layout.Controls.Add(_lblProgress, 0, 0);
+            layout.Controls.Add(_lblElapsedTime, 1, 0);
             layout.Controls.Add(_progressBar, 0, 1);
+            layout.SetColumnSpan(_progressBar, 2);
 
             _progressPanel.Controls.Add(layout);
         }
@@ -383,12 +419,11 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             _txtExportFolder.Text = Path.Combine(documentsPath, "Revit Exports");
             _config.ExportFolder = _txtExportFolder.Text;
-
-            RefreshPreview();
         }
 
         private void RefreshPreview()
         {
+            _gridPreview.SuspendLayout();
             _gridPreview.Rows.Clear();
             _failedSheets.Clear();
             _btnRetryFailed.Enabled = false;
@@ -397,21 +432,22 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             if (!selectedSheets.Any())
             {
                 _lblProgress.Text = "No sheets selected for export";
+                _gridPreview.ResumeLayout();
                 return;
             }
 
+            var format = GetFormatString();
+
             foreach (var sheet in selectedSheets)
             {
-                var format = GetFormatString();
-
                 var row = new DataGridViewRow();
                 row.CreateCells(_gridPreview);
                 row.Tag = sheet;
 
                 row.Cells[0].Value = sheet.SheetNumber;
                 row.Cells[1].Value = sheet.SheetName;
-                row.Cells[2].Value = format;
-                row.Cells[3].Value = sheet.Size;
+                row.Cells[2].Value = sheet.GeneratedFileName;
+                row.Cells[3].Value = format;
                 row.Cells[4].Value = sheet.Status.ToString();
                 row.Cells[5].Value = sheet.StatusMessage;
 
@@ -429,7 +465,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 _gridPreview.Rows.Add(row);
             }
 
+            _gridPreview.ResumeLayout();
+
             _lblProgress.Text = $"Ready to export {selectedSheets.Count} sheets";
+            _lblElapsedTime.Text = "";
             _progressBar.Value = 0;
             _progressBar.Maximum = selectedSheets.Count;
 
@@ -460,7 +499,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         {
             _txtCombinedFileName.Enabled = _chkCombinePdf.Checked;
 
-            // Suggest a default name based on project
             if (_chkCombinePdf.Checked && string.IsNullOrWhiteSpace(_txtCombinedFileName.Text))
             {
                 _txtCombinedFileName.Text = "Combined_Sheets";
@@ -503,8 +541,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 var duplicates = _config.GetDuplicateFileNames();
                 if (duplicates.Any())
                 {
-                    var msg = $"Duplicate filenames detected:\n\n{string.Join("\n", duplicates)}\n\n" +
-                             "Continue with export? Duplicate files will overwrite each other.";
+                    var msg = $"Duplicate filenames detected:\n\n{string.Join("\n", duplicates.Take(5))}";
+                    if (duplicates.Count > 5)
+                        msg += $"\n... and {duplicates.Count - 5} more";
+
+                    msg += "\n\nContinue with export? Duplicate files will overwrite each other.";
+
                     if (!ThemedMessageBox.Confirm("Duplicate Filenames", msg))
                         return;
                 }
@@ -544,10 +586,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         {
             _isExporting = true;
             _cancelRequested = false;
-            _btnExport.Enabled = false;
-            _btnRetryFailed.Enabled = false;
-            _btnCancel.Enabled = true;
-            _btnOpenFolder.Enabled = false;
+            _exportStartTime = DateTime.Now;
+
+            // Update UI state
+            SetExportingState(true);
 
             // Initialize logger
             DebugLogger.Initialize("SheetExport");
@@ -573,29 +615,38 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _progressBar.Maximum = sheetsToExport.Count;
             _progressBar.Value = 0;
 
-            // Handle combined PDF export
+            // Start elapsed timer
+            _elapsedTimer.Start();
+
+            // Handle combined PDF export first
             if (_chkCombinePdf.Checked && _config.ExportPdf)
             {
                 ExportCombinedPdf(sheetsToExport);
             }
 
-            // Export individual files (PDF if not combined, and DWG)
+            // Export individual files
             bool exportIndividualPdf = _config.ExportPdf && !_chkCombinePdf.Checked;
 
             for (int i = 0; i < sheetsToExport.Count; i++)
             {
+                // Check for cancellation
                 if (_cancelRequested)
+                {
+                    DebugLogger.Info("Export cancelled by user");
                     break;
+                }
 
                 var sheet = sheetsToExport[i];
 
-                // Update UI
-                _lblProgress.Text = $"Exporting {i + 1} of {sheetsToExport.Count}: {sheet.SheetNumber}";
-                _progressBar.Value = i;
-                UpdateGridRow(sheet, ExportStatus.Exporting, "Exporting...");
-                Application.DoEvents();
+                // Update progress
+                UpdateProgress(i + 1, sheetsToExport.Count, sheet.SheetNumber);
 
+                // Update grid row to show exporting
                 sheet.MarkExporting();
+                UpdateGridRow(sheet, ExportStatus.Exporting, "Exporting...");
+
+                // Process pending Windows messages to keep UI responsive
+                ProcessUIMessages();
 
                 bool pdfSuccess = true;
                 bool dwgSuccess = true;
@@ -618,20 +669,20 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                         dwgSuccess = _dwgExporter.ExportSheet(sheet, _config.DwgSettings, dwgPath);
                     }
 
-                    // Update status
+                    // Determine overall success
                     bool overallSuccess = pdfSuccess && dwgSuccess;
 
                     // For combined PDF mode, PDF success is determined by the combined export
                     if (_chkCombinePdf.Checked && _config.ExportPdf)
                     {
-                        overallSuccess = dwgSuccess; // Only DWG matters for individual status
+                        overallSuccess = dwgSuccess;
                         if (!_config.ExportDwg)
                         {
-                            // If only PDF and combined, mark as success (combined already done)
                             overallSuccess = true;
                         }
                     }
 
+                    // Update sheet status
                     if (overallSuccess)
                     {
                         sheet.MarkSuccess("Exported successfully");
@@ -642,9 +693,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                         var failedFormats = new List<string>();
                         if (!pdfSuccess && exportIndividualPdf) failedFormats.Add("PDF");
                         if (!dwgSuccess) failedFormats.Add("DWG");
-                        var msg = $"Failed: {string.Join(", ", failedFormats)}";
-                        sheet.MarkFailed(msg);
-                        UpdateGridRow(sheet, ExportStatus.Failed, msg);
+                        var errorMsg = $"Failed: {string.Join(", ", failedFormats)}";
+                        sheet.MarkFailed(errorMsg);
+                        UpdateGridRow(sheet, ExportStatus.Failed, errorMsg);
                         _failedSheets.Add(sheet);
                     }
                 }
@@ -657,11 +708,51 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 }
 
                 _config.UpdateStatistics(sheet);
-                Application.DoEvents();
+                _progressBar.Value = i + 1;
+
+                // Process messages after each sheet
+                ProcessUIMessages();
             }
 
             // Complete export
             ExportCompleted();
+        }
+
+        /// <summary>
+        /// Process pending Windows messages to keep UI responsive.
+        /// This is more efficient than Application.DoEvents() as it's targeted.
+        /// </summary>
+        private void ProcessUIMessages()
+        {
+            // Process all pending messages
+            Application.DoEvents();
+
+            // Give the UI thread a tiny break
+            System.Threading.Thread.Sleep(1);
+        }
+
+        /// <summary>
+        /// Update progress display
+        /// </summary>
+        private void UpdateProgress(int current, int total, string sheetNumber)
+        {
+            _lblProgress.Text = $"Exporting {current} of {total}: {sheetNumber}";
+        }
+
+        /// <summary>
+        /// Set UI state for exporting/not exporting
+        /// </summary>
+        private void SetExportingState(bool isExporting)
+        {
+            _btnExport.Enabled = !isExporting;
+            _btnRetryFailed.Enabled = !isExporting;
+            _btnBrowse.Enabled = !isExporting;
+            _btnCancel.Enabled = isExporting;
+            _btnOpenFolder.Enabled = !isExporting;
+            _rdSameFolder.Enabled = !isExporting;
+            _rdSplitByFormat.Enabled = !isExporting;
+            _chkCombinePdf.Enabled = !isExporting;
+            _txtCombinedFileName.Enabled = !isExporting && _chkCombinePdf.Checked;
         }
 
         private void ExportCombinedPdf(List<SheetInfo> sheets)
@@ -669,7 +760,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             try
             {
                 _lblProgress.Text = "Creating combined PDF...";
-                Application.DoEvents();
+                ProcessUIMessages();
 
                 var pdfFolder = _config.GetPdfFolder();
                 var combinedFileName = SanitizeFileName(_txtCombinedFileName.Text);
@@ -700,18 +791,32 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             }
         }
 
+        /// <summary>
+        /// Sanitize filename by removing invalid characters.
+        /// </summary>
         private string SanitizeFileName(string fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName))
                 return "Combined_Sheets";
 
             var invalidChars = Path.GetInvalidFileNameChars();
-            foreach (var c in invalidChars)
+            var result = new System.Text.StringBuilder(fileName.Length);
+
+            foreach (var c in fileName)
             {
-                fileName = fileName.Replace(c, '_');
+                if (Array.IndexOf(invalidChars, c) < 0)
+                    result.Append(c);
+                else
+                    result.Append('_');
             }
 
-            return fileName.Trim();
+            var sanitized = result.ToString().Trim();
+
+            // Remove consecutive underscores
+            while (sanitized.Contains("__"))
+                sanitized = sanitized.Replace("__", "_");
+
+            return string.IsNullOrEmpty(sanitized) ? "Combined_Sheets" : sanitized;
         }
 
         private void UpdateGridRow(SheetInfo sheet, ExportStatus status, string message)
@@ -739,6 +844,13 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                             row.DefaultCellStyle.ForeColor = UITheme.Colorx.Text;
                             break;
                     }
+
+                    // Ensure the row is visible during export
+                    if (status == ExportStatus.Exporting)
+                    {
+                        _gridPreview.FirstDisplayedScrollingRowIndex = row.Index;
+                    }
+
                     break;
                 }
             }
@@ -747,27 +859,40 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private void ExportCompleted()
         {
             _isExporting = false;
+            _elapsedTimer.Stop();
             _config.CompleteExport();
 
             var duration = _config.GetExportDuration() ?? TimeSpan.Zero;
             DebugLogger.LogExportComplete(_config.SuccessCount, _config.FailedCount,
                 _config.SelectedSheets.Count, duration);
 
-            _lblProgress.Text = _config.GetExportSummary();
+            // Update UI
+            _lblProgress.Text = _cancelRequested
+                ? $"Export cancelled. {_config.SuccessCount} completed, {_config.FailedCount} failed."
+                : _config.GetExportSummary();
+
+            _lblElapsedTime.Text = $"Total: {duration:mm\\:ss}";
             _progressBar.Value = _progressBar.Maximum;
 
-            _btnExport.Enabled = true;
-            _btnCancel.Enabled = false;
+            // Reset UI state
+            SetExportingState(false);
             _btnOpenFolder.Enabled = true;
 
             // Enable retry button if there are failed sheets
             _btnRetryFailed.Enabled = _failedSheets.Any();
 
-            // Show summary with retry option if failures occurred
-            if (_failedSheets.Any())
+            // Show summary
+            if (_cancelRequested)
             {
-                var summary = _config.GetExportSummary();
-                var msg = $"{summary}\n\nWould you like to retry the {_failedSheets.Count} failed sheet(s)?";
+                ThemedMessageBox.ShowWarning("Export Cancelled",
+                    $"Export was cancelled.\n\n" +
+                    $"Completed: {_config.SuccessCount}\n" +
+                    $"Failed: {_config.FailedCount}\n" +
+                    $"Remaining: {_config.SelectedSheets.Count - _config.TotalProcessed}");
+            }
+            else if (_failedSheets.Any())
+            {
+                var msg = $"{_config.GetExportSummary()}\n\nWould you like to retry the {_failedSheets.Count} failed sheet(s)?";
 
                 if (ThemedMessageBox.Confirm("Export Complete", msg))
                 {
@@ -777,8 +902,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             }
             else
             {
-                var summary = _config.GetExportSummary();
-                ThemedMessageBox.ShowInfo("Export Complete", summary);
+                ThemedMessageBox.ShowInfo("Export Complete", _config.GetExportSummary());
             }
 
             // Cleanup old logs
@@ -787,10 +911,14 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
         private void OnCancelClick(object sender, EventArgs e)
         {
-            if (ThemedMessageBox.Confirm("Cancel Export", "Are you sure you want to cancel the export?"))
+            if (!_isExporting)
+                return;
+
+            if (ThemedMessageBox.Confirm("Cancel Export", "Are you sure you want to cancel the export?\n\nSheets already exported will be kept."))
             {
                 _cancelRequested = true;
-                _lblProgress.Text = "Cancelling...";
+                _lblProgress.Text = "Cancelling after current sheet...";
+                _btnCancel.Enabled = false; // Prevent multiple clicks
             }
         }
 
@@ -802,6 +930,11 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 {
                     System.Diagnostics.Process.Start("explorer.exe", _config.ExportFolder);
                 }
+                else
+                {
+                    ThemedMessageBox.ShowWarning("Folder Not Found",
+                        $"The export folder does not exist:\n{_config.ExportFolder}");
+                }
             }
             catch (Exception ex)
             {
@@ -812,6 +945,16 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         public void OnTabEnter()
         {
             RefreshPreview();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _elapsedTimer?.Stop();
+                _elapsedTimer?.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

@@ -205,7 +205,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Name = "colSheetName",
                 HeaderText = "Sheet Name",
-                Width = 250,
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
                 ReadOnly = true,
                 SortMode = DataGridViewColumnSortMode.Automatic
             };
@@ -230,18 +230,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 SortMode = DataGridViewColumnSortMode.Automatic
             };
 
-            // Preview filename column
-            var colPreview = new DataGridViewTextBoxColumn
-            {
-                Name = "colPreview",
-                HeaderText = "Preview Filename",
-                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-                ReadOnly = true
-            };
-
             _gridSheets.Columns.AddRange(new DataGridViewColumn[]
             {
-                colSelect, colSheetNumber, colSheetName, colRevision, colSize, colPreview
+                colSelect, colSheetNumber, colSheetName, colRevision, colSize
             });
 
             // Enable multi-column sorting
@@ -365,7 +356,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 row.Cells[2].Value = sheet.SheetName;
                 row.Cells[3].Value = sheet.Revision;
                 row.Cells[4].Value = sheet.Size;
-                row.Cells[5].Value = sheet.GeneratedFileName;
 
                 _gridSheets.Rows.Add(row);
             }
@@ -419,16 +409,38 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         {
             var searchText = _txtSearch.Text.Trim();
 
-            if (string.IsNullOrWhiteSpace(searchText))
+            if (string.IsNullOrWhiteSpace(searchText) || searchText == "Search by sheet number or name...")
             {
                 // No search - use View/Sheet Set filter only
-                OnViewSheetSetChanged(_cmbViewSheetSet, EventArgs.Empty);
-                return;
+                var viewSetName = _cmbViewSheetSet.SelectedItem?.ToString() ?? "All";
+                if (viewSetName == "All")
+                {
+                    _filteredSheets = new List<SheetInfo>(_allSheets);
+                }
+                else
+                {
+                    var sheetsInSet = _sheetCollector.GetSheetsInViewSet(viewSetName);
+                    _filteredSheets = _allSheets.Where(s => sheetsInSet.Any(vs => vs.Id == s.Id)).ToList();
+                }
             }
+            else
+            {
+                // Apply search on current filtered set
+                var viewSetName = _cmbViewSheetSet.SelectedItem?.ToString() ?? "All";
+                List<SheetInfo> baseFilter;
 
-            // Apply search on top of View/Sheet Set filter
-            var baseFilter = _filteredSheets;
-            _filteredSheets = _sheetCollector.FilterSheetsBySearch(baseFilter, searchText);
+                if (viewSetName == "All")
+                {
+                    baseFilter = _allSheets;
+                }
+                else
+                {
+                    var sheetsInSet = _sheetCollector.GetSheetsInViewSet(viewSetName);
+                    baseFilter = _allSheets.Where(s => sheetsInSet.Any(vs => vs.Id == s.Id)).ToList();
+                }
+
+                _filteredSheets = _sheetCollector.FilterSheetsBySearch(baseFilter, searchText);
+            }
 
             RefreshGrid();
         }
@@ -522,14 +534,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                     break;
             }
 
-            RefreshGrid();
-        }
-
-        /// <summary>
-        /// Public method to update preview filenames when naming rule changes
-        /// </summary>
-        public void UpdatePreviewFilenames()
-        {
             RefreshGrid();
         }
     }

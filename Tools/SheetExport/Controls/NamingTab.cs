@@ -445,7 +445,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
             // Update config and selection tab preview
             _config.GenerateFileNames();
-            _selectionTab?.UpdatePreviewFilenames();
+            // _selectionTab?.UpdatePreviewFilenames();
         }
 
         private void OnParamSearchChanged(object sender, EventArgs e)
