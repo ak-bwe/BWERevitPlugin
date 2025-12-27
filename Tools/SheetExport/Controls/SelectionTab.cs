@@ -13,7 +13,8 @@ using WinForms = System.Windows.Forms;
 namespace BWERevitPlugin.Tools.SheetExport.Controls
 {
     /// <summary>
-    /// Tab 1: Sheet Selection with View/Sheet Set filtering and multi-column sorting
+    /// Tab 1: Sheet Selection with View/Sheet Set filtering, multi-column sorting,
+    /// and View/Sheet Set management (New Set, Add to Existing, Delete Set)
     /// </summary>
     public class SelectionTab : WinForms.UserControl
     {
@@ -26,6 +27,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         private ComboBox _cmbViewSheetSet;
         private TextBox _txtSearch;
         private Button _btnSearch;
+        private Button _btnSaveVSSet;
+        private ContextMenuStrip _saveVSSetMenu;
         private DataGridView _gridSheets;
         private WinForms.Panel _statusPanel;
         private Label _lblStatus;
@@ -88,16 +91,17 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Dock = DockStyle.Fill,
                 RowCount = 2,
-                ColumnCount = 4,
+                ColumnCount = 5,
                 Padding = new Padding(12)
             };
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Label
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));   // ComboBox
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Save V/S Set button
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));   // Search TextBox
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Search button
 
-            // Row 1: View/Sheet Set filter
+            // Row 1: View/Sheet Set filter + Save V/S Set button
             var lblViewSet = new Label
             {
                 Text = "View/Sheet Set:",
@@ -111,6 +115,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
             _cmbViewSheetSet.SelectedIndexChanged += OnViewSheetSetChanged;
+
+            // Save V/S Set dropdown button
+            BuildSaveVSSetButton();
 
             // Row 2: Search
             var lblSearch = new Label
@@ -153,16 +160,373 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             UITheme.StyleButtonAccent(_btnSearch);
             _btnSearch.Click += OnSearchClick;
 
+            // Row 1
             layout.Controls.Add(lblViewSet, 0, 0);
             layout.Controls.Add(_cmbViewSheetSet, 1, 0);
-            layout.SetColumnSpan(_cmbViewSheetSet, 3);
+            layout.Controls.Add(_btnSaveVSSet, 2, 0);
 
+            // Row 2
             layout.Controls.Add(lblSearch, 0, 1);
             layout.Controls.Add(_txtSearch, 1, 1);
             layout.SetColumnSpan(_txtSearch, 2);
-            layout.Controls.Add(_btnSearch, 3, 1);
+            layout.Controls.Add(_btnSearch, 4, 1);
 
             _filterPanel.Controls.Add(layout);
+        }
+
+        private void BuildSaveVSSetButton()
+        {
+            // Create context menu for dropdown
+            _saveVSSetMenu = new ContextMenuStrip();
+            _saveVSSetMenu.Items.Add("New Set", null, OnNewSetClick);
+            _saveVSSetMenu.Items.Add("Add to Existing", null, OnAddToExistingClick);
+            _saveVSSetMenu.Items.Add(new ToolStripSeparator());
+            _saveVSSetMenu.Items.Add("Delete Set", null, OnDeleteSetClick);
+
+            // Style the menu
+            _saveVSSetMenu.BackColor = UITheme.Colorx.Panel;
+            _saveVSSetMenu.ForeColor = UITheme.Colorx.Text;
+            _saveVSSetMenu.Font = UITheme.Fonts.Body;
+
+            // Create the button
+            _btnSaveVSSet = new Button
+            {
+                Text = "SAVE V/S SET ▼",
+                Width = 140,
+                Height = UITheme.Metrics.ButtonH,
+                Margin = new Padding(8, 0, 0, 0)
+            };
+            UITheme.StyleButtonNeutral(_btnSaveVSSet);
+
+            // Show dropdown on click
+            _btnSaveVSSet.Click += (s, e) =>
+            {
+                _saveVSSetMenu.Show(_btnSaveVSSet, new Point(0, _btnSaveVSSet.Height));
+            };
+        }
+
+        private void OnNewSetClick(object sender, EventArgs e)
+        {
+            // Get selected sheets
+            var selectedSheets = _allSheets.Where(s => s.IsSelected).ToList();
+
+            if (!selectedSheets.Any())
+            {
+                ThemedMessageBox.ShowWarning("New View/Sheet Set",
+                    "Please select at least one sheet to create a View/Sheet Set.");
+                return;
+            }
+
+            // Prompt for name
+            var setName = ShowInputDialog("New View/Sheet Set",
+                "Enter a name for the new View/Sheet Set:",
+                $"Sheet Set {DateTime.Now:yyyyMMdd_HHmm}");
+
+            if (string.IsNullOrWhiteSpace(setName))
+                return;
+
+            // Check if name already exists
+            if (_sheetCollector.ViewSheetSetExists(setName))
+            {
+                ThemedMessageBox.ShowWarning("Name Already Exists",
+                    $"A View/Sheet Set named '{setName}' already exists.\nPlease choose a different name.");
+                return;
+            }
+
+            // Create the set
+            var result = _sheetCollector.CreateViewSheetSet(setName, selectedSheets);
+
+            if (result != null)
+            {
+                ThemedMessageBox.ShowInfo("Success",
+                    $"View/Sheet Set '{setName}' created with {selectedSheets.Count} sheets.");
+
+                // Refresh the dropdown and select the new set
+                RefreshViewSheetSetDropdown();
+                SelectViewSheetSet(setName);
+            }
+            else
+            {
+                ThemedMessageBox.ShowError("Error",
+                    $"Failed to create View/Sheet Set '{setName}'.\nSee log for details.");
+            }
+        }
+
+        private void OnAddToExistingClick(object sender, EventArgs e)
+        {
+            // Get selected sheets
+            var selectedSheets = _allSheets.Where(s => s.IsSelected).ToList();
+
+            if (!selectedSheets.Any())
+            {
+                ThemedMessageBox.ShowWarning("Add to View/Sheet Set",
+                    "Please select at least one sheet to add to a View/Sheet Set.");
+                return;
+            }
+
+            // Get list of existing sets
+            var existingSets = _sheetCollector.GetExistingViewSheetSetNames();
+
+            if (!existingSets.Any())
+            {
+                ThemedMessageBox.ShowWarning("No View/Sheet Sets",
+                    "There are no existing View/Sheet Sets to add to.\nUse 'New Set' to create one first.");
+                return;
+            }
+
+            // Show selection dialog
+            var selectedSet = ShowSelectionDialog("Add to View/Sheet Set",
+                "Select a View/Sheet Set to add the selected sheets to:",
+                existingSets);
+
+            if (string.IsNullOrWhiteSpace(selectedSet))
+                return;
+
+            // Add sheets to the set
+            var success = _sheetCollector.AddToViewSheetSet(selectedSet, selectedSheets);
+
+            if (success)
+            {
+                ThemedMessageBox.ShowInfo("Success",
+                    $"Added {selectedSheets.Count} sheets to View/Sheet Set '{selectedSet}'.");
+
+                // Refresh if currently viewing that set
+                if (_cmbViewSheetSet.SelectedItem?.ToString() == selectedSet)
+                {
+                    OnViewSheetSetChanged(null, EventArgs.Empty);
+                }
+            }
+            else
+            {
+                ThemedMessageBox.ShowError("Error",
+                    $"Failed to add sheets to View/Sheet Set '{selectedSet}'.\nSee log for details.");
+            }
+        }
+
+        private void OnDeleteSetClick(object sender, EventArgs e)
+        {
+            // Get list of existing sets
+            var existingSets = _sheetCollector.GetExistingViewSheetSetNames();
+
+            if (!existingSets.Any())
+            {
+                ThemedMessageBox.ShowWarning("No View/Sheet Sets",
+                    "There are no View/Sheet Sets to delete.");
+                return;
+            }
+
+            // Show selection dialog
+            var selectedSet = ShowSelectionDialog("Delete View/Sheet Set",
+                "Select a View/Sheet Set to delete:",
+                existingSets);
+
+            if (string.IsNullOrWhiteSpace(selectedSet))
+                return;
+
+            // Confirm deletion
+            if (!ThemedMessageBox.Confirm("Confirm Delete",
+                $"Are you sure you want to delete View/Sheet Set '{selectedSet}'?\n\nThis cannot be undone."))
+            {
+                return;
+            }
+
+            // Delete the set
+            var success = _sheetCollector.DeleteViewSheetSet(selectedSet);
+
+            if (success)
+            {
+                ThemedMessageBox.ShowInfo("Success",
+                    $"View/Sheet Set '{selectedSet}' has been deleted.");
+
+                // Refresh dropdown
+                RefreshViewSheetSetDropdown();
+
+                // If we were viewing the deleted set, switch to "All"
+                if (_cmbViewSheetSet.SelectedItem?.ToString() == selectedSet)
+                {
+                    _cmbViewSheetSet.SelectedIndex = 0;
+                }
+            }
+            else
+            {
+                ThemedMessageBox.ShowError("Error",
+                    $"Failed to delete View/Sheet Set '{selectedSet}'.\nSee log for details.");
+            }
+        }
+
+        private void RefreshViewSheetSetDropdown()
+        {
+            var currentSelection = _cmbViewSheetSet.SelectedItem?.ToString();
+
+            _cmbViewSheetSet.Items.Clear();
+            var viewSets = _sheetCollector.GetViewSheetSets();
+            foreach (var viewSet in viewSets)
+            {
+                _cmbViewSheetSet.Items.Add(viewSet);
+            }
+
+            // Try to restore selection
+            if (!string.IsNullOrEmpty(currentSelection) && _cmbViewSheetSet.Items.Contains(currentSelection))
+            {
+                _cmbViewSheetSet.SelectedItem = currentSelection;
+            }
+            else if (_cmbViewSheetSet.Items.Count > 0)
+            {
+                _cmbViewSheetSet.SelectedIndex = 0;
+            }
+        }
+
+        private void SelectViewSheetSet(string setName)
+        {
+            for (int i = 0; i < _cmbViewSheetSet.Items.Count; i++)
+            {
+                if (_cmbViewSheetSet.Items[i].ToString() == setName)
+                {
+                    _cmbViewSheetSet.SelectedIndex = i;
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Show a simple input dialog
+        /// </summary>
+        private string ShowInputDialog(string title, string prompt, string defaultValue = "")
+        {
+            using (var form = new Form())
+            {
+                form.Text = title;
+                form.Size = new Size(450, 180);
+                form.StartPosition = FormStartPosition.CenterParent;
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+                form.BackColor = UITheme.Colorx.Paper;
+
+                var lblPrompt = new Label
+                {
+                    Text = prompt,
+                    Location = new Point(20, 20),
+                    Size = new Size(400, 25),
+                    Font = UITheme.Fonts.Body
+                };
+
+                var txtInput = new TextBox
+                {
+                    Text = defaultValue,
+                    Location = new Point(20, 50),
+                    Size = new Size(390, 25),
+                    Font = UITheme.Fonts.Body
+                };
+
+                var btnOk = new Button
+                {
+                    Text = "OK",
+                    DialogResult = DialogResult.OK,
+                    Location = new Point(230, 95),
+                    Size = new Size(85, UITheme.Metrics.ButtonH)
+                };
+                UITheme.StyleButtonPrimary(btnOk);
+
+                var btnCancel = new Button
+                {
+                    Text = "CANCEL",
+                    DialogResult = DialogResult.Cancel,
+                    Location = new Point(325, 95),
+                    Size = new Size(85, UITheme.Metrics.ButtonH)
+                };
+                UITheme.StyleButtonDanger(btnCancel);
+
+                form.Controls.AddRange(new Control[] { lblPrompt, txtInput, btnOk, btnCancel });
+                form.AcceptButton = btnOk;
+                form.CancelButton = btnCancel;
+
+                if (form.ShowDialog() == DialogResult.OK)
+                {
+                    return txtInput.Text.Trim();
+                }
+
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Show a selection dialog with a list of options
+        /// </summary>
+        private string ShowSelectionDialog(string title, string prompt, List<string> options)
+        {
+            using (var form = new Form())
+            {
+                form.Text = title;
+                form.Size = new Size(450, 250);
+                form.StartPosition = FormStartPosition.CenterParent;
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.MaximizeBox = false;
+                form.MinimizeBox = false;
+                form.BackColor = UITheme.Colorx.Paper;
+
+                var lblPrompt = new Label
+                {
+                    Text = prompt,
+                    Location = new Point(20, 20),
+                    Size = new Size(400, 25),
+                    Font = UITheme.Fonts.Body
+                };
+
+                var listBox = new ListBox
+                {
+                    Location = new Point(20, 50),
+                    Size = new Size(390, 100),
+                    Font = UITheme.Fonts.Body
+                };
+
+                foreach (var option in options)
+                {
+                    listBox.Items.Add(option);
+                }
+
+                if (listBox.Items.Count > 0)
+                    listBox.SelectedIndex = 0;
+
+                var btnOk = new Button
+                {
+                    Text = "OK",
+                    DialogResult = DialogResult.OK,
+                    Location = new Point(230, 165),
+                    Size = new Size(85, UITheme.Metrics.ButtonH)
+                };
+                UITheme.StyleButtonPrimary(btnOk);
+
+                var btnCancel = new Button
+                {
+                    Text = "CANCEL",
+                    DialogResult = DialogResult.Cancel,
+                    Location = new Point(325, 165),
+                    Size = new Size(85, UITheme.Metrics.ButtonH)
+                };
+                UITheme.StyleButtonDanger(btnCancel);
+
+                form.Controls.AddRange(new Control[] { lblPrompt, listBox, btnOk, btnCancel });
+                form.AcceptButton = btnOk;
+                form.CancelButton = btnCancel;
+
+                // Double-click to select
+                listBox.DoubleClick += (s, e) =>
+                {
+                    if (listBox.SelectedItem != null)
+                    {
+                        form.DialogResult = DialogResult.OK;
+                        form.Close();
+                    }
+                };
+
+                if (form.ShowDialog() == DialogResult.OK && listBox.SelectedItem != null)
+                {
+                    return listBox.SelectedItem.ToString();
+                }
+
+                return null;
+            }
         }
 
         private void BuildSheetGrid()

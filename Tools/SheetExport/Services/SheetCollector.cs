@@ -26,6 +26,11 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
+        /// Get the Revit Document (needed for transactions in UI)
+        /// </summary>
+        public Document Document => _doc;
+
+        /// <summary>
         /// Get all sheets in the document - FAST initial load
         /// Uses bulk queries for title blocks and revisions
         /// </summary>
@@ -362,6 +367,404 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 return new List<SheetInfo>();
             }
         }
+
+        #region View/Sheet Set Management (CRUD Operations)
+
+        /// <summary>
+        /// Create a new View/Sheet Set from selected sheets
+        /// Uses robust approach compatible with Revit 2024, 2025, 2026+
+        /// Returns the name of the created set, or null if failed
+        /// </summary>
+        public string CreateViewSheetSet(string setName, List<SheetInfo> sheets)
+        {
+            if (string.IsNullOrWhiteSpace(setName))
+            {
+                DebugLogger.Error("Cannot create View/Sheet Set: name is empty");
+                return null;
+            }
+
+            if (sheets == null || !sheets.Any())
+            {
+                DebugLogger.Error("Cannot create View/Sheet Set: no sheets provided");
+                return null;
+            }
+
+            DebugLogger.Info($"Creating View/Sheet Set '{setName}' with {sheets.Count} sheets...");
+
+            try
+            {
+                using (var trans = new Transaction(_doc, "Create View/Sheet Set"))
+                {
+                    trans.Start();
+
+                    // Check if a set with this name already exists
+                    var existingSet = new FilteredElementCollector(_doc)
+                        .OfClass(typeof(ViewSheetSet))
+                        .Cast<ViewSheetSet>()
+                        .FirstOrDefault(s => s.Name == setName);
+
+                    if (existingSet != null)
+                    {
+                        DebugLogger.Warning($"View/Sheet Set '{setName}' already exists");
+                        trans.RollBack();
+                        return null;
+                    }
+
+                    // Build the ViewSet with sheets
+                    var viewSet = new ViewSet();
+                    int addedCount = 0;
+
+                    foreach (var sheetInfo in sheets)
+                    {
+                        var viewSheet = _doc.GetElement(sheetInfo.Id) as ViewSheet;
+                        if (viewSheet != null)
+                        {
+                            viewSet.Insert(viewSheet);
+                            addedCount++;
+                        }
+                        else
+                        {
+                            DebugLogger.Warning($"Could not find ViewSheet for {sheetInfo.SheetNumber}");
+                        }
+                    }
+
+                    if (addedCount == 0)
+                    {
+                        DebugLogger.Error("No valid sheets could be added to the View/Sheet Set");
+                        trans.RollBack();
+                        return null;
+                    }
+
+                    DebugLogger.Debug($"Added {addedCount} sheets to ViewSet");
+
+                    // Use PrintManager approach with proper error handling
+                    bool success = SaveViewSheetSetViaPrintManager(viewSet, setName);
+
+                    if (success)
+                    {
+                        trans.Commit();
+                        DebugLogger.Info($"Successfully created View/Sheet Set '{setName}'");
+                        return setName;
+                    }
+                    else
+                    {
+                        trans.RollBack();
+                        DebugLogger.Error($"Failed to save View/Sheet Set '{setName}'");
+                        return null;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Error($"Failed to create View/Sheet Set '{setName}'", ex);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Save ViewSet as a named ViewSheetSet using PrintManager
+        /// This is the core method that handles the Revit API quirks
+        /// </summary>
+        private bool SaveViewSheetSetViaPrintManager(ViewSet viewSet, string setName)
+        {
+            try
+            {
+                // Get PrintManager - this can fail if no printer is configured
+                PrintManager printManager = _doc.PrintManager;
+                if (printManager == null)
+                {
+                    DebugLogger.Error("PrintManager is not available");
+                    return false;
+                }
+
+                // CRITICAL: Must set PrintRange to Select before accessing ViewSheetSetting
+                // This is required by the Revit API - the error message tells us this!
+                printManager.PrintRange = PrintRange.Select;
+
+                ViewSheetSetting viewSheetSetting = printManager.ViewSheetSetting;
+                if (viewSheetSetting == null)
+                {
+                    DebugLogger.Error("ViewSheetSetting is not available");
+                    return false;
+                }
+
+                // Get the CurrentViewSheetSet and set views
+                IViewSheetSet currentSet = viewSheetSetting.CurrentViewSheetSet;
+
+                // Set the views on the current (in-session) set
+                currentSet.Views = viewSet;
+
+                // Now save with the new name
+                // SaveAs creates a new named ViewSheetSet from the current state
+                viewSheetSetting.SaveAs(setName);
+
+                DebugLogger.Debug($"SaveAs completed for '{setName}'");
+                return true;
+            }
+            catch (Autodesk.Revit.Exceptions.InvalidOperationException ex)
+            {
+                DebugLogger.Error($"InvalidOperationException during SaveAs: {ex.Message}");
+
+                // Try alternative approach - some Revit versions need InSession explicitly
+                try
+                {
+                    return SaveViewSheetSetAlternative(viewSet, setName);
+                }
+                catch (Exception altEx)
+                {
+                    DebugLogger.Error($"Alternative approach also failed: {altEx.Message}");
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Error($"Exception during SaveViewSheetSetViaPrintManager: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Alternative approach for saving ViewSheetSet
+        /// Some Revit versions require explicit InSession handling
+        /// </summary>
+        private bool SaveViewSheetSetAlternative(ViewSet viewSet, string setName)
+        {
+            DebugLogger.Debug("Trying alternative ViewSheetSet save approach...");
+
+            PrintManager printManager = _doc.PrintManager;
+
+            // CRITICAL: Must set PrintRange to Select
+            printManager.PrintRange = PrintRange.Select;
+
+            ViewSheetSetting viewSheetSetting = printManager.ViewSheetSetting;
+
+            // Get the InSession set (the temporary working set)
+            // InSession is a property that returns the in-memory working set
+            var inSessionSet = viewSheetSetting.InSession;
+
+            // Set the views on the InSession set
+            inSessionSet.Views = viewSet;
+
+            // Revert to InSession to make it the active working set
+            viewSheetSetting.CurrentViewSheetSet = viewSheetSetting.InSession;
+
+            // Now save with the new name
+            viewSheetSetting.SaveAs(setName);
+
+            DebugLogger.Debug($"Alternative SaveAs completed for '{setName}'");
+            return true;
+        }
+
+        /// <summary>
+        /// Add sheets to an existing View/Sheet Set
+        /// Returns true if successful
+        /// </summary>
+        public bool AddToViewSheetSet(string setName, List<SheetInfo> sheetsToAdd)
+        {
+            if (string.IsNullOrWhiteSpace(setName) || setName == "All")
+            {
+                DebugLogger.Error("Cannot add to View/Sheet Set: invalid set name");
+                return false;
+            }
+
+            if (sheetsToAdd == null || !sheetsToAdd.Any())
+            {
+                DebugLogger.Error("Cannot add to View/Sheet Set: no sheets provided");
+                return false;
+            }
+
+            DebugLogger.Info($"Adding {sheetsToAdd.Count} sheets to View/Sheet Set '{setName}'...");
+
+            try
+            {
+                using (var trans = new Transaction(_doc, "Add to View/Sheet Set"))
+                {
+                    trans.Start();
+
+                    // Find the existing set
+                    var existingSet = new FilteredElementCollector(_doc)
+                        .OfClass(typeof(ViewSheetSet))
+                        .Cast<ViewSheetSet>()
+                        .FirstOrDefault(s => s.Name == setName);
+
+                    if (existingSet == null)
+                    {
+                        DebugLogger.Error($"View/Sheet Set '{setName}' not found");
+                        trans.RollBack();
+                        return false;
+                    }
+
+                    // Build a new ViewSet with existing + new sheets
+                    var viewSet = new ViewSet();
+
+                    // Collect existing sheet IDs to avoid duplicates
+                    var existingSheetIds = new HashSet<ElementId>();
+
+                    // Add existing sheets
+                    foreach (View view in existingSet.Views)
+                    {
+                        viewSet.Insert(view);
+                        existingSheetIds.Add(view.Id);
+                    }
+
+                    DebugLogger.Debug($"Existing set has {existingSheetIds.Count} views");
+
+                    // Add new sheets (skip duplicates)
+                    int addedCount = 0;
+                    foreach (var sheetInfo in sheetsToAdd)
+                    {
+                        if (existingSheetIds.Contains(sheetInfo.Id))
+                        {
+                            DebugLogger.Debug($"Sheet {sheetInfo.SheetNumber} already in set, skipping");
+                            continue;
+                        }
+
+                        var viewSheet = _doc.GetElement(sheetInfo.Id) as ViewSheet;
+                        if (viewSheet != null)
+                        {
+                            viewSet.Insert(viewSheet);
+                            addedCount++;
+                        }
+                    }
+
+                    DebugLogger.Debug($"Adding {addedCount} new sheets to set");
+
+                    if (addedCount == 0)
+                    {
+                        DebugLogger.Info("All selected sheets are already in the set");
+                        trans.RollBack();
+                        return true; // Not an error, just nothing to add
+                    }
+
+                    // Delete the old set
+                    _doc.Delete(existingSet.Id);
+
+                    // Save with the same name using PrintManager
+                    bool success = SaveViewSheetSetViaPrintManager(viewSet, setName);
+
+                    if (success)
+                    {
+                        trans.Commit();
+                        DebugLogger.Info($"Successfully added {addedCount} sheets to View/Sheet Set '{setName}'");
+                        return true;
+                    }
+                    else
+                    {
+                        trans.RollBack();
+                        DebugLogger.Error($"Failed to save updated View/Sheet Set '{setName}'");
+                        return false;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Error($"Failed to add sheets to View/Sheet Set '{setName}'", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Delete a View/Sheet Set
+        /// Returns true if successful
+        /// </summary>
+        public bool DeleteViewSheetSet(string setName)
+        {
+            if (string.IsNullOrWhiteSpace(setName) || setName == "All")
+            {
+                DebugLogger.Error("Cannot delete View/Sheet Set: invalid set name");
+                return false;
+            }
+
+            DebugLogger.Info($"Deleting View/Sheet Set '{setName}'...");
+
+            try
+            {
+                using (var trans = new Transaction(_doc, "Delete View/Sheet Set"))
+                {
+                    trans.Start();
+
+                    // Find the set
+                    var existingSet = new FilteredElementCollector(_doc)
+                        .OfClass(typeof(ViewSheetSet))
+                        .Cast<ViewSheetSet>()
+                        .FirstOrDefault(s => s.Name == setName);
+
+                    if (existingSet == null)
+                    {
+                        DebugLogger.Warning($"View/Sheet Set '{setName}' not found");
+                        trans.RollBack();
+                        return false;
+                    }
+
+                    // Delete it
+                    _doc.Delete(existingSet.Id);
+
+                    trans.Commit();
+
+                    DebugLogger.Info($"Successfully deleted View/Sheet Set '{setName}'");
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Error($"Failed to delete View/Sheet Set '{setName}'", ex);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Check if a View/Sheet Set with the given name exists
+        /// </summary>
+        public bool ViewSheetSetExists(string setName)
+        {
+            if (string.IsNullOrWhiteSpace(setName) || setName == "All")
+                return false;
+
+            try
+            {
+                var existingSet = new FilteredElementCollector(_doc)
+                    .OfClass(typeof(ViewSheetSet))
+                    .Cast<ViewSheetSet>()
+                    .FirstOrDefault(s => s.Name == setName);
+
+                return existingSet != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Get list of existing View/Sheet Set names (excluding "All")
+        /// </summary>
+        public List<string> GetExistingViewSheetSetNames()
+        {
+            var names = new List<string>();
+
+            try
+            {
+                var collector = new FilteredElementCollector(_doc)
+                    .OfClass(typeof(ViewSheetSet))
+                    .Cast<ViewSheetSet>();
+
+                foreach (var set in collector)
+                {
+                    if (!string.IsNullOrEmpty(set.Name))
+                    {
+                        names.Add(set.Name);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Warning($"Failed to get View/Sheet Set names: {ex.Message}");
+            }
+
+            return names.OrderBy(n => n).ToList();
+        }
+
+        #endregion
 
         /// <summary>
         /// Filter sheets by search text (sheet number or name)
