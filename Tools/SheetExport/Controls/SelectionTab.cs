@@ -61,7 +61,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 Padding = new Padding(UITheme.Metrics.OuterMargin)
             };
 
-            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));  // Filter panel
+            _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 120));  // Filter panel
             _mainLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // Grid
             _mainLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60)); // Status panel
 
@@ -91,15 +91,13 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Dock = DockStyle.Fill,
                 RowCount = 2,
-                ColumnCount = 5,
+                ColumnCount = 3,
                 Padding = new Padding(12)
             };
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Label
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));   // ComboBox
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Save V/S Set button
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));   // Search TextBox
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Search button
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));      // Col 0: Labels
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));  // Col 1: Main controls (fill)
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160)); // Col 2: Buttons
 
             // Row 1: View/Sheet Set filter + Save V/S Set button
             var lblViewSet = new Label
@@ -160,16 +158,15 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             UITheme.StyleButtonAccent(_btnSearch);
             _btnSearch.Click += OnSearchClick;
 
-            // Row 1
+            // Row 1: View/Sheet Set + Save V/S Set button
             layout.Controls.Add(lblViewSet, 0, 0);
             layout.Controls.Add(_cmbViewSheetSet, 1, 0);
             layout.Controls.Add(_btnSaveVSSet, 2, 0);
 
-            // Row 2
+            // Row 2: Search + Search button
             layout.Controls.Add(lblSearch, 0, 1);
             layout.Controls.Add(_txtSearch, 1, 1);
-            layout.SetColumnSpan(_txtSearch, 2);
-            layout.Controls.Add(_btnSearch, 4, 1);
+            layout.Controls.Add(_btnSearch, 2, 1);
 
             _filterPanel.Controls.Add(layout);
         }
