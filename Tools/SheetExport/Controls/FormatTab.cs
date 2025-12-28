@@ -10,7 +10,7 @@ using WinForms = System.Windows.Forms;
 namespace BWERevitPlugin.Tools.SheetExport.Controls
 {
     /// <summary>
-    /// Tab 3: Format Settings for PDF and DWG export
+    /// Tab 2: Format Settings for PDF and DWG export
     /// </summary>
     public class FormatTab : WinForms.UserControl
     {
@@ -140,7 +140,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _tabPdf = new TabPage("PDF Settings");
             _tabDwg = new TabPage("DWG Settings");
 
-            BuildPdfSettings();   // refactored to TableLayoutPanel
+            BuildPdfSettings();
             BuildDwgSettings();
 
             _tabFormatSettings.TabPages.Add(_tabPdf);
@@ -148,12 +148,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
         }
 
         /// <summary>
-        /// PDF tab refactored to use TableLayoutPanel to avoid cropping and to resize predictably.
-        /// Key principles:
-        /// - Scroll container handles overflow
-        /// - Content table AutoSize vertically, fills horizontally
-        /// - GroupBoxes AutoSize vertically (no fixed heights)
-        /// - Inner layouts AutoSize and Dock properly
+        /// PDF tab using TableLayoutPanel for predictable layout
         /// </summary>
         private void BuildPdfSettings()
         {
@@ -164,7 +159,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 AutoScroll = true
             };
 
-            // Content wrapper to provide padding and stable width behaviour
+            // Content wrapper
             var contentHost = new WinForms.Panel
             {
                 Dock = DockStyle.Top,
@@ -172,7 +167,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 Padding = new Padding(20)
             };
 
-            // TableLayoutPanel for predictable vertical stacking
+            // TableLayoutPanel for vertical stacking
             var table = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
@@ -183,7 +178,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-            // Helper to add a row (AutoSize)
+            // Helper to add a row
             void AddRow(Control ctrl)
             {
                 ctrl.Margin = new Padding(0, 0, 0, 12);
@@ -228,12 +223,29 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 Margin = new Padding(20, 0, 5, 0)
             };
 
+            // FIX: Add X: and Y: labels like ProSheets
+            var lblX = new Label
+            {
+                Text = "X:",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(5, 4, 2, 0)
+            };
+
             _numPdfOffsetX = new NumericUpDown
             {
                 Width = 60,
                 Value = 0,
                 Maximum = 100,
                 Enabled = false
+            };
+
+            var lblY = new Label
+            {
+                Text = "Y:",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(10, 4, 2, 0)
             };
 
             _numPdfOffsetY = new NumericUpDown
@@ -250,7 +262,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 _numPdfOffsetY.Enabled = _rdPdfOffset.Checked;
             };
 
-            ppLayout.Controls.AddRange(new Control[] { _rdPdfCenter, _rdPdfOffset, _numPdfOffsetX, _numPdfOffsetY });
+            // FIX: Include X: and Y: labels
+            ppLayout.Controls.AddRange(new Control[] { _rdPdfCenter, _rdPdfOffset, lblX, _numPdfOffsetX, lblY, _numPdfOffsetY });
             _grpPaperPlacement.Controls.Add(ppLayout);
 
             AddRow(_grpPaperPlacement);
@@ -315,6 +328,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
             // -----------------------
             // Hidden Line Processing
+            // FIX: Both radio buttons must be direct children of the same container
             // -----------------------
             _grpHiddenLine = new GroupBox
             {
@@ -338,21 +352,34 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             {
                 Text = "Vector Processing (recommended)",
                 Checked = true,
-                AutoSize = true
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, 5)
             };
 
-            var rasterRow = new FlowLayoutPanel
+            // FIX: Raster radio must be direct child of hlLayout, not nested in another panel
+            _rdRaster = new RadioButton
+            {
+                Text = "Raster Processing",
+                AutoSize = true,
+                Margin = new Padding(0, 0, 0, 5)
+            };
+
+            // Quality dropdown in a separate row below Raster
+            var qualityRow = new FlowLayoutPanel
             {
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = true
+                WrapContents = false,
+                Margin = new Padding(20, 0, 0, 0) // Indent to align under Raster
             };
 
-            _rdRaster = new RadioButton
+            var lblQuality = new Label
             {
-                Text = "Raster Processing - Quality:",
-                AutoSize = true
+                Text = "Quality:",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 4, 5, 0)
             };
 
             _cmbRasterQuality = new ComboBox
@@ -364,17 +391,21 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _cmbRasterQuality.Items.AddRange(new[] { "Low", "Medium", "High" });
             _cmbRasterQuality.SelectedIndex = 0;
 
+            // Wire up radio buttons to update quality dropdown
             _rdRaster.CheckedChanged += (s, e) => _cmbRasterQuality.Enabled = _rdRaster.Checked;
 
-            rasterRow.Controls.AddRange(new Control[] { _rdRaster, _cmbRasterQuality });
+            qualityRow.Controls.AddRange(new Control[] { lblQuality, _cmbRasterQuality });
 
-            hlLayout.Controls.AddRange(new Control[] { _rdVector, rasterRow });
+            // Add controls in order - both radios are direct children of hlLayout
+            hlLayout.Controls.Add(_rdVector);
+            hlLayout.Controls.Add(_rdRaster);
+            hlLayout.Controls.Add(qualityRow);
             _grpHiddenLine.Controls.Add(hlLayout);
 
             AddRow(_grpHiddenLine);
 
             // -----------------------
-            // Colors row (label + combobox) using a 2-column table for clean alignment
+            // Colors row
             // -----------------------
             var colorsRow = new TableLayoutPanel
             {
@@ -408,7 +439,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             AddRow(colorsRow);
 
             // -----------------------
-            // PDF Options panel (checkbox stack)
+            // PDF Options panel
             // -----------------------
             _pdfOptionsPanel = new WinForms.Panel
             {
@@ -435,13 +466,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             var chkReplaceHalftone = new CheckBox { Text = "Replace halftone with thin lines", Checked = false, AutoSize = true, Tag = "ReplaceHalftoneWithThinLines" };
             var chkMaskLines = new CheckBox { Text = "Region edges mask coincident lines", Checked = false, AutoSize = true, Tag = "RegionEdgesMaskCoincidentLines" };
 
+            // FIX: Remove custom font/color - use consistent styling
             _chkPdfLayers = new CheckBox
             {
                 Text = "Export with PDF layers (Revit categories)",
                 Checked = false,
                 AutoSize = true,
-                Font = UITheme.Fonts.Button,
-                ForeColor = UITheme.Colorx.PrimaryLime,
                 Tag = "ExportWithLayers"
             };
 
@@ -477,10 +507,20 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _cmbDwgVersion.SelectedIndex = 0;
             verPanel.Controls.AddRange(new Control[] { lblVer, _cmbDwgVersion });
 
-            // Scope
-            var grpScope = new GroupBox { Text = "Export Scope", Width = 700, Height = 80 };
-            var scopeLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10) };
-            _rdDwgCurrentView = new RadioButton { Text = "Current view only", Checked = true, AutoSize = true };
+            // Scope - Fixed height, horizontal layout for radio buttons
+            var grpScope = new GroupBox
+            {
+                Text = "Export Scope",
+                Width = 700,
+                Height = 55
+            };
+            var scopeLayout = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.LeftToRight,
+                Padding = new Padding(10, 8, 10, 8)
+            };
+            _rdDwgCurrentView = new RadioButton { Text = "Current view only", Checked = true, AutoSize = true, Margin = new Padding(0, 0, 30, 0) };
             _rdDwgAllViews = new RadioButton { Text = "All views", AutoSize = true };
             scopeLayout.Controls.AddRange(new Control[] { _rdDwgCurrentView, _rdDwgAllViews });
             grpScope.Controls.Add(scopeLayout);
@@ -519,9 +559,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             _chkExportPdf.Checked = _config.ExportPdf;
             _chkExportDwg.Checked = _config.ExportDwg;
 
-            // PDF settings loaded from _config.PdfSettings
-            // DWG settings loaded from _config.DwgSettings
-
             UpdateTabsVisibility();
         }
 
@@ -535,7 +572,6 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
 
         private void UpdateTabsVisibility()
         {
-            // Always show both tabs but could disable if needed
             _tabPdf.Enabled = _chkExportPdf.Checked;
             _tabDwg.Enabled = _chkExportDwg.Checked;
         }
