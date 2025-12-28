@@ -608,8 +608,15 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             var index = _gridTokens.CurrentRow.Index;
             _config.NamingRule.MoveTokenUp(index);
             RefreshTokensGrid();
-            _gridTokens.ClearSelection();
-            _gridTokens.Rows[index - 1].Selected = true;
+
+            // Maintain selection on the moved row (now at index - 1)
+            if (_gridTokens.Rows.Count > 0 && index - 1 >= 0)
+            {
+                _gridTokens.ClearSelection();
+                _gridTokens.Rows[index - 1].Selected = true;
+                _gridTokens.CurrentCell = _gridTokens.Rows[index - 1].Cells[0];
+            }
+
             UpdatePreview();
         }
 
@@ -622,8 +629,15 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             var index = _gridTokens.CurrentRow.Index;
             _config.NamingRule.MoveTokenDown(index);
             RefreshTokensGrid();
-            _gridTokens.ClearSelection();
-            _gridTokens.Rows[index + 1].Selected = true;
+
+            // Maintain selection on the moved row (now at index + 1)
+            if (_gridTokens.Rows.Count > 0 && index + 1 < _gridTokens.Rows.Count)
+            {
+                _gridTokens.ClearSelection();
+                _gridTokens.Rows[index + 1].Selected = true;
+                _gridTokens.CurrentCell = _gridTokens.Rows[index + 1].Cells[0];
+            }
+
             UpdatePreview();
         }
 
