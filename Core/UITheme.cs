@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Drawing;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace BWERevitPlugin.UI
@@ -19,14 +20,20 @@ namespace BWERevitPlugin.UI
             // Supplementary Colors
             public static readonly Color BWEOrange = Color.FromArgb(230, 139, 69);    // #e68b45
             public static readonly Color BWEDarkMagenta = Color.FromArgb(181, 57, 153); // #b53999
-            public static readonly Color BWESkyBlue = Color.FromArgb(64, 171, 199);   // #40abe7
+            public static readonly Color BWESkyBlue = Color.FromArgb(64, 171, 199);   // #40abc7
             public static readonly Color BWECobaltBlue = Color.FromArgb(52, 80, 160); // #3450a0
 
-            // UI Neutrals
+            // UI Neutrals (Updated for softer look)
             public static readonly Color Paper = Color.White;
-            public static readonly Color Panel = Color.FromArgb(248, 249, 250);
-            public static readonly Color BorderGrey = Color.FromArgb(220, 220, 220);
-            public static readonly Color TextSecondary = Color.FromArgb(127, 140, 141);
+            public static readonly Color Panel = Color.FromArgb(248, 249, 250);       // #f8f9fa
+            public static readonly Color BorderGrey = Color.FromArgb(222, 226, 230);  // #dee2e6
+            public static readonly Color TextSecondary = Color.FromArgb(108, 117, 125); // #6c757d
+
+            // Grid Colors (NEW - Softer/Modern)
+            public static readonly Color GridHeader = Color.FromArgb(233, 236, 239);  // #e9ecef - Light grey
+            public static readonly Color GridHeaderText = Color.FromArgb(73, 80, 87); // #495057 - Dark grey text
+            public static readonly Color GridSelection = Color.FromArgb(232, 245, 233); // #e8f5e9 - Soft lime tint
+            public static readonly Color GridSelectionText = Color.FromArgb(33, 37, 41); // #212529 - Near black
 
             // Semantic colors for different button types
             public static readonly Color Text = LogoBlack;                 // Main text
@@ -38,7 +45,7 @@ namespace BWERevitPlugin.UI
             // Status colors
             public static readonly Color Success = PrimaryLime;
             public static readonly Color Warning = BWEOrange;
-            public static readonly Color Error = Color.FromArgb(231, 76, 60);
+            public static readonly Color Error = Color.FromArgb(220, 53, 69);         // #dc3545 - Bootstrap red
             public static readonly Color Info = BWESkyBlue;
         }
 
@@ -61,17 +68,23 @@ namespace BWERevitPlugin.UI
             public const int LargeFormHeight = 800;
         }
 
-        // ---- Typography ----
+        // ---- Typography (Updated - Consistent sizing) ----
         public static class Fonts
         {
-            public static readonly Font Title = new Font("Segoe UI", 18f, FontStyle.Bold);
-            public static readonly Font H1 = new Font("Segoe UI", 14f, FontStyle.Bold);
-            public static readonly Font H2 = new Font("Segoe UI", 12f, FontStyle.Bold);
-            public static readonly Font Label = new Font("Segoe UI", 10f, FontStyle.Regular);
-            public static readonly Font Body = new Font("Segoe UI", 10f, FontStyle.Regular);
-            public static readonly Font Small = new Font("Segoe UI", 9f, FontStyle.Regular);
-            public static readonly Font Button = new Font("Segoe UI", 10f, FontStyle.Bold);
-            public static readonly Font Caption = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+            // All UI text uses consistent 9-10pt sizing
+            public static readonly Font Title = new Font("Segoe UI Semibold", 11f, FontStyle.Regular);
+            public static readonly Font H1 = new Font("Segoe UI Semibold", 10f, FontStyle.Regular);
+            public static readonly Font H2 = new Font("Segoe UI", 10f, FontStyle.Regular);
+
+            // Body text
+            public static readonly Font Label = new Font("Segoe UI", 9f, FontStyle.Regular);
+            public static readonly Font Body = new Font("Segoe UI", 9f, FontStyle.Regular);
+            public static readonly Font Small = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+            public static readonly Font Caption = new Font("Segoe UI", 8f, FontStyle.Regular);
+
+            // UI Elements
+            public static readonly Font Button = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
+            public static readonly Font GridHeader = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
         }
 
         // ---- Entry Points ----
@@ -102,8 +115,8 @@ namespace BWERevitPlugin.UI
                     {
                         var tag = lab.Tag as string;
                         bool isTitle = (tag == "Title") || lab.Font.Size >= 16f;
-                        bool isH1 = (tag == "H1") || (!isTitle && lab.Font.Size >= 14f && lab.Font.Bold);
-                        bool isH2 = (tag == "H2") || (!isTitle && !isH1 && lab.Font.Bold);
+                        bool isH1 = (tag == "H1") || (!isTitle && lab.Font.Size >= 14f);
+                        bool isH2 = (tag == "H2") || (!isTitle && !isH1 && lab.Font.Size >= 11f && lab.Font.Size < 14f);
 
                         if (isTitle)
                         {
@@ -197,18 +210,27 @@ namespace BWERevitPlugin.UI
             dgv.BorderStyle = BorderStyle.FixedSingle;
             dgv.GridColor = Colorx.BorderGrey;
 
+            // Cell styling
             dgv.DefaultCellStyle.BackColor = Colorx.Paper;
             dgv.DefaultCellStyle.ForeColor = Colorx.Text;
-            dgv.DefaultCellStyle.SelectionBackColor = Colorx.BWESkyBlue;
-            dgv.DefaultCellStyle.SelectionForeColor = Color.White;
+            dgv.DefaultCellStyle.Font = Fonts.Body;
 
-            dgv.ColumnHeadersDefaultCellStyle.BackColor = Colorx.PrimaryGrey;
-            dgv.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-            dgv.ColumnHeadersDefaultCellStyle.Font = Fonts.Button;
+            // Selection - Soft lime tint (NEW)
+            dgv.DefaultCellStyle.SelectionBackColor = Colorx.GridSelection;
+            dgv.DefaultCellStyle.SelectionForeColor = Colorx.GridSelectionText;
+
+            // Header styling - Light grey with dark text (NEW)
+            dgv.ColumnHeadersDefaultCellStyle.BackColor = Colorx.GridHeader;
+            dgv.ColumnHeadersDefaultCellStyle.ForeColor = Colorx.GridHeaderText;
+            dgv.ColumnHeadersDefaultCellStyle.Font = Fonts.GridHeader;
             dgv.EnableHeadersVisualStyles = false;
+            dgv.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
 
             dgv.RowHeadersDefaultCellStyle.BackColor = Colorx.Panel;
             dgv.RowHeadersDefaultCellStyle.ForeColor = Colorx.Text;
+
+            // Alternating rows for better readability (optional)
+            dgv.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(252, 252, 252); // Very subtle
         }
 
         public static void ApplyListViewTheme(ListView lv)
@@ -291,59 +313,22 @@ namespace BWERevitPlugin.UI
         public static void SetupForm(Form form, string title, Size? size = null)
         {
             form.Text = title;
-            form.BackColor = Colorx.Paper;
-            form.Font = Fonts.Body;
             form.StartPosition = FormStartPosition.CenterParent;
             form.FormBorderStyle = FormBorderStyle.Sizable;
-            form.MaximizeBox = true;
             form.MinimizeBox = false;
-            form.AutoScaleMode = AutoScaleMode.Dpi;
+            form.MaximizeBox = true;
+            form.ShowInTaskbar = false;
+            form.BackColor = Colorx.Paper;
+            form.Font = Fonts.Body;
 
             if (size.HasValue)
             {
                 form.Size = size.Value;
-                form.MinimumSize = new Size(size.Value.Width - 100, size.Value.Height - 100);
+                form.MinimumSize = new Size(
+                    Math.Min(size.Value.Width, Metrics.SmallFormWidth),
+                    Math.Min(size.Value.Height, Metrics.SmallFormHeight)
+                );
             }
-
-            Apply(form);
-        }
-
-        /// <summary>Create a standard OK/Cancel button panel</summary>
-        public static Panel CreateButtonPanel(Button okButton, Button cancelButton)
-        {
-            var panel = new Panel
-            {
-                Height = Metrics.ButtonH + 20,
-                Dock = DockStyle.Bottom,
-                BackColor = Colorx.Panel,
-                Padding = new Padding(Metrics.OuterMargin, 10, Metrics.OuterMargin, 10)
-            };
-
-            okButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            cancelButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-
-            panel.Controls.Add(okButton);
-            panel.Controls.Add(cancelButton);
-
-            // Position buttons
-            panel.Resize += (s, e) =>
-            {
-                var p = s as Panel;
-                var rightMargin = p.Padding.Right;
-                var gap = 12;
-
-                cancelButton.Location = new Point(
-                    p.ClientSize.Width - rightMargin - cancelButton.Width,
-                    p.Padding.Top
-                );
-
-                okButton.Location = new Point(
-                    cancelButton.Left - gap - okButton.Width,
-                    p.Padding.Top
-                );
-            };
-
-            return panel;
         }
     }
 }
