@@ -277,7 +277,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             var colCustomFileName = new DataGridViewTextBoxColumn
             {
                 Name = "colCustomFileName",
-                HeaderText = "Custom File Name",
+                HeaderText = "Custom File Name (Click to edit)",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
                 ReadOnly = true,
                 SortMode = DataGridViewColumnSortMode.NotSortable

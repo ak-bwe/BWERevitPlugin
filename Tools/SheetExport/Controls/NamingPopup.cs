@@ -433,17 +433,24 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
                 BorderStyle = BorderStyle.FixedSingle
             };
 
-            var layout = new TableLayoutPanel
+            // Use FlowLayoutPanel for simple right-aligned buttons
+            var flowLayout = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                RowCount = 1,
-                ColumnCount = 3,
-                Padding = new Padding(UITheme.Metrics.OuterMargin, 10, UITheme.Metrics.OuterMargin, 10)
+                FlowDirection = FlowDirection.RightToLeft,
+                Padding = new Padding(UITheme.Metrics.OuterMargin, 12, UITheme.Metrics.OuterMargin, 12),
+                WrapContents = false
             };
 
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // Spacer
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Cancel
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // OK
+            _btnOk = new Button
+            {
+                Text = "OK",
+                Width = 100,
+                Height = UITheme.Metrics.ButtonH,
+                Margin = new Padding(0, 0, 0, 0),
+                DialogResult = DialogResult.OK
+            };
+            UITheme.StyleButtonPrimary(_btnOk);
 
             _btnCancel = new Button
             {
@@ -455,20 +462,11 @@ namespace BWERevitPlugin.Tools.SheetExport.Controls
             };
             UITheme.StyleButtonNeutral(_btnCancel);
 
-            _btnOk = new Button
-            {
-                Text = "OK",
-                Width = 100,
-                Height = UITheme.Metrics.ButtonH,
-                DialogResult = DialogResult.OK
-            };
-            UITheme.StyleButtonPrimary(_btnOk);
+            // Add in reverse order (RightToLeft flow)
+            flowLayout.Controls.Add(_btnOk);
+            flowLayout.Controls.Add(_btnCancel);
 
-            layout.Controls.Add(new Label(), 0, 0); // Spacer
-            layout.Controls.Add(_btnCancel, 1, 0);
-            layout.Controls.Add(_btnOk, 2, 0);
-
-            panel.Controls.Add(layout);
+            panel.Controls.Add(flowLayout);
 
             AcceptButton = _btnOk;
             CancelButton = _btnCancel;
