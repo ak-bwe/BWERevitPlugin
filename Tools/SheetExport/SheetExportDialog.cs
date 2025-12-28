@@ -14,8 +14,9 @@ using WinForms = System.Windows.Forms;
 namespace BWERevitPlugin.Tools.SheetExport
 {
     /// <summary>
-    /// Main dialog for BWE Sheet Export Tool - integrates all 4 tabs
-    /// Now supports NamingPopup triggered from SelectionTab column header
+    /// Main dialog for BWE Sheet Export Tool
+    /// 3-tab workflow: Selection → Format → Export
+    /// Naming configuration accessed via popup from Selection tab
     /// </summary>
     public sealed class SheetExportDialog : WinForms.Form
     {
@@ -32,7 +33,6 @@ namespace BWERevitPlugin.Tools.SheetExport
         // UI Controls
         private TabControl _tabControl;
         private SelectionTab _selectionTab;
-        private NamingTab _namingTab;
         private FormatTab _formatTab;
         private ExportTab _exportTab;
 
@@ -81,23 +81,16 @@ namespace BWERevitPlugin.Tools.SheetExport
                 Font = UITheme.Fonts.H2
             };
 
-            // Create tabs
+            // Create 3 tabs (Naming removed - accessed via popup)
             var tab1 = new TabPage("1. Selection");
-            var tab2 = new TabPage("2. Naming");
-            var tab3 = new TabPage("3. Format");
-            var tab4 = new TabPage("4. Export");
+            var tab2 = new TabPage("2. Format");
+            var tab3 = new TabPage("3. Export");
 
             // Create tab controls
             _selectionTab = new SelectionTab(_config, _sheetCollector)
             {
                 Dock = DockStyle.Fill
             };
-
-            _namingTab = new NamingTab(_config, _paramService, _namingEngine, _sheetCollector)
-            {
-                Dock = DockStyle.Fill
-            };
-            _namingTab.SetSelectionTabReference(_selectionTab);
 
             _formatTab = new FormatTab(_config)
             {
@@ -111,14 +104,12 @@ namespace BWERevitPlugin.Tools.SheetExport
 
             // Add controls to tabs
             tab1.Controls.Add(_selectionTab);
-            tab2.Controls.Add(_namingTab);
-            tab3.Controls.Add(_formatTab);
-            tab4.Controls.Add(_exportTab);
+            tab2.Controls.Add(_formatTab);
+            tab3.Controls.Add(_exportTab);
 
             _tabControl.TabPages.Add(tab1);
             _tabControl.TabPages.Add(tab2);
             _tabControl.TabPages.Add(tab3);
-            _tabControl.TabPages.Add(tab4);
 
             // Button panel
             BuildButtonPanel();
@@ -221,19 +212,9 @@ namespace BWERevitPlugin.Tools.SheetExport
 
                 var result = popup.ShowDialog(this);
 
-                if (result == DialogResult.OK)
-                {
-                    // Ensure file names are generated and preview is updated
-                    _config.GenerateFileNames();
-                    _selectionTab.RefreshCustomFileNames();
-                }
-                else
-                {
-                    // User cancelled - still refresh in case they made changes before cancelling
-                    // (NamingPopup modifies _config directly, so changes persist even on cancel)
-                    _config.GenerateFileNames();
-                    _selectionTab.RefreshCustomFileNames();
-                }
+                // Always refresh - NamingPopup modifies _config directly
+                _config.GenerateFileNames();
+                _selectionTab.RefreshCustomFileNames();
             }
         }
 
@@ -244,7 +225,7 @@ namespace BWERevitPlugin.Tools.SheetExport
             // Trigger tab-specific actions
             switch (_tabControl.SelectedIndex)
             {
-                case 3: // Export tab
+                case 2: // Export tab (was index 3, now index 2)
                     _exportTab.OnTabEnter();
                     break;
             }
@@ -302,14 +283,13 @@ namespace BWERevitPlugin.Tools.SheetExport
                             "Please select at least one sheet to export.");
                         return false;
                     }
-                    break;
 
-                case 1: // Naming tab
+                    // Validate naming rule when leaving Selection tab
                     var namingValidation = _config.NamingRule.Validate();
                     if (!namingValidation.isValid)
                     {
                         ThemedMessageBox.ShowWarning("Naming Rule Invalid",
-                            namingValidation.errorMessage);
+                            namingValidation.errorMessage + "\n\nClick on the 'Custom File Name' column header to configure naming.");
                         return false;
                     }
 
@@ -330,7 +310,7 @@ namespace BWERevitPlugin.Tools.SheetExport
                     }
                     break;
 
-                case 2: // Format tab
+                case 1: // Format tab (was index 2, now index 1)
                     // Save format settings before moving to export
                     _formatTab.SaveSettings();
 
