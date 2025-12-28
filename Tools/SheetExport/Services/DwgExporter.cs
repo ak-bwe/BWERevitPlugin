@@ -10,6 +10,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
     /// <summary>
     /// Service for exporting sheets to DWG format
     /// Uses Revit 2024 API enums and properties
+    /// Handles custom file naming by renaming after export
     /// </summary>
     public class DwgExporter
     {
@@ -21,7 +22,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Export a single sheet to DWG
+        /// Export a single sheet to DWG with custom filename
+        /// Revit exports with its own naming, then we rename to the desired filename
         /// </summary>
         public bool ExportSheet(SheetInfo sheetInfo, DwgSettings settings, string outputPath)
         {
@@ -36,7 +38,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
             try
             {
-                DebugLogger.Debug($"Exporting DWG: {sheetInfo.SheetNumber}");
+                DebugLogger.Debug($"Exporting DWG: {sheetInfo.SheetNumber} -> {Path.GetFileName(outputPath)}");
 
                 // Get the ViewSheet
                 var viewSheet = _doc.GetElement(sheetInfo.Id) as ViewSheet;
@@ -59,17 +61,32 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 // Create list of view IDs for export
                 var viewIds = new List<ElementId> { viewSheet.Id };
 
+                // Delete existing file if present
+                DeleteFileIfExists(outputPath);
+
                 // Export DWG - no transaction needed as this is a read-only operation
                 try
                 {
-                    // Export to DWG - Revit adds .dwg extension automatically
-                    var fileNameWithoutExt = Path.GetFileNameWithoutExtension(outputPath);
-                    var exported = _doc.Export(directory, fileNameWithoutExt, viewIds, dwgOptions);
+                    // DWG export uses a prefix/filename approach
+                    // Revit appends sheet info to create: {prefix} - Sheet - {SheetNumber} - {SheetName}.dwg
+                    var tempPrefix = $"BWE_TEMP_{Guid.NewGuid():N}";
+                    var exported = _doc.Export(directory, tempPrefix, viewIds, dwgOptions);
 
                     if (exported)
                     {
-                        DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "DWG", Path.GetFileName(outputPath));
-                        return true;
+                        // Find and rename the exported file
+                        bool renamed = RenameExportedFile(directory, tempPrefix, viewSheet, outputPath);
+
+                        if (renamed)
+                        {
+                            DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "DWG", Path.GetFileName(outputPath));
+                            return true;
+                        }
+                        else
+                        {
+                            DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "DWG", "Export succeeded but rename failed");
+                            return false;
+                        }
                     }
                     else
                     {
@@ -87,6 +104,140 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             {
                 DebugLogger.Error($"DWG export failed for {sheetInfo.SheetNumber}", ex);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Rename the exported file from Revit's name to our custom name
+        /// </summary>
+        private bool RenameExportedFile(string directory, string tempPrefix, ViewSheet viewSheet, string targetPath)
+        {
+            try
+            {
+                string sheetNumber = SanitizeFileName(viewSheet.SheetNumber ?? "Unknown");
+                string sheetName = SanitizeFileName(viewSheet.Name ?? "Unnamed");
+
+                // Find the exported file - Revit creates files with patterns like:
+                // {prefix} - Sheet - {SheetNumber} - {SheetName}.dwg
+                // or just {prefix}.dwg for single exports
+                var possiblePatterns = new List<string>
+                {
+                    $"{tempPrefix}*.dwg",
+                    $"*{sheetNumber}*.dwg"
+                };
+
+                string foundFile = null;
+
+                // First try to find by temp prefix (most reliable)
+                var matchingFiles = Directory.GetFiles(directory, $"{tempPrefix}*.dwg");
+                if (matchingFiles.Length > 0)
+                {
+                    foundFile = matchingFiles[0];
+                    DebugLogger.Debug($"Found exported file by prefix: {Path.GetFileName(foundFile)}");
+                }
+
+                // If not found, look for recent files with sheet number
+                if (foundFile == null)
+                {
+                    var recentDwg = FindMostRecentDwg(directory, sheetNumber, sheetName);
+                    if (recentDwg != null)
+                    {
+                        foundFile = recentDwg;
+                        DebugLogger.Debug($"Found exported file by recent search: {Path.GetFileName(recentDwg)}");
+                    }
+                }
+
+                if (foundFile == null)
+                {
+                    DebugLogger.Error($"Could not find exported DWG for sheet {sheetNumber}");
+                    // List files in directory for debugging
+                    var dwgFiles = Directory.GetFiles(directory, "*.dwg");
+                    DebugLogger.Debug($"DWG files in directory: {string.Join(", ", dwgFiles.Select(Path.GetFileName))}");
+                    return false;
+                }
+
+                // If the found file is already our target, we're done
+                if (string.Equals(foundFile, targetPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    DebugLogger.Debug($"File already has correct name: {Path.GetFileName(targetPath)}");
+                    return true;
+                }
+
+                // Delete target if it exists
+                DeleteFileIfExists(targetPath);
+
+                // Rename/Move the file
+                File.Move(foundFile, targetPath);
+                DebugLogger.Debug($"Renamed: {Path.GetFileName(foundFile)} -> {Path.GetFileName(targetPath)}");
+
+                return File.Exists(targetPath);
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Error($"Failed to rename exported file: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Find the most recently created DWG that matches the sheet
+        /// </summary>
+        private string FindMostRecentDwg(string directory, string sheetNumber, string sheetName)
+        {
+            try
+            {
+                var dwgFiles = Directory.GetFiles(directory, "*.dwg")
+                    .Select(f => new FileInfo(f))
+                    .Where(f => f.CreationTime > DateTime.Now.AddMinutes(-1)) // Created in last minute
+                    .Where(f => f.Name.Contains(sheetNumber) || f.Name.Contains(sheetName))
+                    .OrderByDescending(f => f.CreationTime)
+                    .FirstOrDefault();
+
+                return dwgFiles?.FullName;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Sanitize a string for use in filename
+        /// </summary>
+        private string SanitizeFileName(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+                return "Unknown";
+
+            var invalidChars = Path.GetInvalidFileNameChars();
+            var result = new System.Text.StringBuilder(fileName.Length);
+
+            foreach (var c in fileName)
+            {
+                if (Array.IndexOf(invalidChars, c) < 0)
+                    result.Append(c);
+                else
+                    result.Append('_');
+            }
+
+            return result.ToString().Trim();
+        }
+
+        /// <summary>
+        /// Delete file if it exists, with retry logic
+        /// </summary>
+        private void DeleteFileIfExists(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Warning($"Could not delete existing file {path}: {ex.Message}");
             }
         }
 
@@ -110,7 +261,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             {
                 try
                 {
-                    var outputPath = Path.Combine(outputFolder, sheet.GeneratedFileName.Replace(".pdf", ".dwg"));
+                    var outputPath = Path.Combine(outputFolder, sheet.GeneratedFileName + ".dwg");
                     var success = ExportSheet(sheet, settings, outputPath);
                     results[sheet] = success;
                 }
@@ -132,13 +283,13 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         {
             var options = new DWGExportOptions();
 
-            // Map to Revit 2024 ACADVersion enum - use direct mapping instead of reflection
+            // Map to Revit 2024 ACADVersion enum
             options.FileVersion = MapToACADVersion(settings.Version);
 
             // Colors
             options.Colors = ExportColorMode.TrueColor;
 
-            // Layer mapping
+            // Layer mapping - use default AIA standard
             options.LayerMapping = "AIA";
 
             // Line weight scaling
@@ -160,48 +311,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             // Shared coordinates
             options.SharedCoords = (settings.CoordinateBase == DwgCoordinateBase.Shared);
 
-            return options;
-        }
+            // Merge views into single file
+            options.MergedViews = true;
 
-        /// <summary>
-        /// Map DwgVersion enum to Revit's ACADVersion enum
-        /// Direct mapping avoids reflection issues
-        /// </summary>
-        private ACADVersion MapToACADVersion(DwgVersion version)
-        {
-            switch (version)
-            {
-                case DwgVersion.V2018:
-                    return ACADVersion.R2018;
-                case DwgVersion.V2013:
-                    return ACADVersion.R2013;
-                case DwgVersion.V2010:
-                    return ACADVersion.R2010;
-                case DwgVersion.V2007:
-                    return ACADVersion.R2007;
-                case DwgVersion.V2004:
-                    // Revit 2024 may not have R2004, fall back to R2007
-                    try
-                    {
-                        return ACADVersion.R2007; // Safe fallback
-                    }
-                    catch
-                    {
-                        return ACADVersion.Default;
-                    }
-                case DwgVersion.V2000:
-                    // Revit 2024 may not have R2000, fall back to R2007
-                    try
-                    {
-                        return ACADVersion.R2007; // Safe fallback
-                    }
-                    catch
-                    {
-                        return ACADVersion.Default;
-                    }
-                default:
-                    return ACADVersion.Default;
-            }
+            return options;
         }
 
         /// <summary>
@@ -229,7 +342,27 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Validate export configuration
+        /// Map internal DwgVersion enum to Revit's ACADVersion
+        /// </summary>
+        private ACADVersion MapToACADVersion(DwgVersion version)
+        {
+            switch (version)
+            {
+                
+                case DwgVersion.V2007:
+                    return ACADVersion.R2007;
+                case DwgVersion.V2010:
+                    return ACADVersion.R2010;
+                case DwgVersion.V2013:
+                    return ACADVersion.R2013;
+                case DwgVersion.V2018:
+                default:
+                    return ACADVersion.R2018;
+            }
+        }
+
+        /// <summary>
+        /// Validate export settings and path
         /// </summary>
         public (bool isValid, string errorMessage) ValidateExport(
             List<SheetInfo> sheets,

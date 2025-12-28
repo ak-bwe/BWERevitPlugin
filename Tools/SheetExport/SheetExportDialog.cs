@@ -15,6 +15,7 @@ namespace BWERevitPlugin.Tools.SheetExport
 {
     /// <summary>
     /// Main dialog for BWE Sheet Export Tool - integrates all 4 tabs
+    /// Now supports NamingPopup triggered from SelectionTab column header
     /// </summary>
     public sealed class SheetExportDialog : WinForms.Form
     {
@@ -193,12 +194,47 @@ namespace BWERevitPlugin.Tools.SheetExport
             _btnNext.Click += OnNextClick;
             _btnClose.Click += OnCloseClick;
 
+            // Wire up the Custom File Name header click to open naming popup
+            _selectionTab.CustomFileNameHeaderClicked += OnCustomFileNameHeaderClicked;
+
             Load += OnFormLoad;
         }
 
         private void OnFormLoad(object sender, EventArgs e)
         {
             UpdateNavigationButtons();
+        }
+
+        /// <summary>
+        /// Handle click on Custom File Name column header - opens NamingPopup
+        /// </summary>
+        private void OnCustomFileNameHeaderClicked(object sender, EventArgs e)
+        {
+            using (var popup = new NamingPopup(_config, _paramService, _namingEngine, _sheetCollector))
+            {
+                // Wire up live preview updates (optional - updates while popup is open)
+                popup.NamingChanged += (s, args) =>
+                {
+                    // Update the preview column in real-time as user configures naming
+                    _selectionTab.RefreshCustomFileNames();
+                };
+
+                var result = popup.ShowDialog(this);
+
+                if (result == DialogResult.OK)
+                {
+                    // Ensure file names are generated and preview is updated
+                    _config.GenerateFileNames();
+                    _selectionTab.RefreshCustomFileNames();
+                }
+                else
+                {
+                    // User cancelled - still refresh in case they made changes before cancelling
+                    // (NamingPopup modifies _config directly, so changes persist even on cancel)
+                    _config.GenerateFileNames();
+                    _selectionTab.RefreshCustomFileNames();
+                }
+            }
         }
 
         private void OnTabChanged(object sender, EventArgs e)

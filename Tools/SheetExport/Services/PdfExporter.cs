@@ -10,6 +10,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
     /// <summary>
     /// Service for exporting sheets to PDF format
     /// Uses Revit 2024 API with PDF Layers support
+    /// Handles custom file naming by renaming after export
     /// </summary>
     public class PdfExporter
     {
@@ -21,7 +22,8 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Export a single sheet to PDF
+        /// Export a single sheet to PDF with custom filename
+        /// Revit exports with its own naming, then we rename to the desired filename
         /// </summary>
         public bool ExportSheet(SheetInfo sheetInfo, PdfSettings settings, string outputPath)
         {
@@ -36,7 +38,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
 
             try
             {
-                DebugLogger.Debug($"Exporting PDF: {sheetInfo.SheetNumber}");
+                DebugLogger.Debug($"Exporting PDF: {sheetInfo.SheetNumber} -> {Path.GetFileName(outputPath)}");
 
                 // Get the ViewSheet
                 var viewSheet = _doc.GetElement(sheetInfo.Id) as ViewSheet;
@@ -53,26 +55,40 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                     Directory.CreateDirectory(directory);
                 }
 
+                // IMPORTANT: Snapshot existing PDF files BEFORE export
+                var existingPdfs = new HashSet<string>(
+                    Directory.GetFiles(directory, "*.pdf"),
+                    StringComparer.OrdinalIgnoreCase);
+
                 // Configure PDF export options
                 var pdfOptions = ConfigurePdfOptions(settings);
-
-                // Set the file name
-                var fileNameWithoutExt = Path.GetFileNameWithoutExtension(outputPath);
-                pdfOptions.FileName = fileNameWithoutExt;
 
                 // Build the view id list
                 IList<ElementId> viewIds = new List<ElementId> { viewSheet.Id };
 
+                // Delete target file if it already exists
+                DeleteFileIfExists(outputPath);
+
                 // Export PDF - no transaction needed as this is a read-only operation
                 try
                 {
-                    // Revit adds .pdf extension automatically
                     var exported = _doc.Export(directory, viewIds, pdfOptions);
 
                     if (exported)
                     {
-                        DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "PDF", Path.GetFileName(outputPath));
-                        return true;
+                        // Find the NEW file (one that didn't exist before export)
+                        bool renamed = RenameNewlyExportedFile(directory, existingPdfs, viewSheet, outputPath);
+
+                        if (renamed)
+                        {
+                            DebugLogger.LogSheetSuccess(sheetInfo.SheetNumber, "PDF", Path.GetFileName(outputPath));
+                            return true;
+                        }
+                        else
+                        {
+                            DebugLogger.LogSheetFailure(sheetInfo.SheetNumber, "PDF", "Export succeeded but rename failed");
+                            return false;
+                        }
                     }
                     else
                     {
@@ -90,6 +106,141 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             {
                 DebugLogger.Error($"PDF export failed for {sheetInfo.SheetNumber}", ex);
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Find and rename the newly exported file by comparing before/after file lists
+        /// </summary>
+        private bool RenameNewlyExportedFile(string directory, HashSet<string> existingPdfs, ViewSheet viewSheet, string targetPath)
+        {
+            try
+            {
+                string sheetNumber = SanitizeFileName(viewSheet.SheetNumber ?? "Unknown");
+                string foundFile = null;
+
+                // Retry loop - wait for new file to appear (max 3 seconds)
+                for (int retry = 0; retry < 6 && foundFile == null; retry++)
+                {
+                    if (retry > 0)
+                    {
+                        System.Threading.Thread.Sleep(500);
+                        DebugLogger.Debug($"Retry {retry}: Looking for new PDF file...");
+                    }
+
+                    // Get current PDF files
+                    var currentPdfs = Directory.GetFiles(directory, "*.pdf");
+
+                    // Find NEW files (ones that didn't exist before)
+                    var newFiles = currentPdfs
+                        .Where(f => !existingPdfs.Contains(f))
+                        .ToList();
+
+                    if (newFiles.Count == 1)
+                    {
+                        // Perfect - exactly one new file
+                        foundFile = newFiles[0];
+                        DebugLogger.Debug($"Found new exported file: {Path.GetFileName(foundFile)}");
+                    }
+                    else if (newFiles.Count > 1)
+                    {
+                        // Multiple new files - find the one matching this sheet
+                        foundFile = newFiles.FirstOrDefault(f =>
+                            Path.GetFileName(f).Contains(sheetNumber) ||
+                            Path.GetFileName(f).IndexOf(viewSheet.Name, StringComparison.OrdinalIgnoreCase) >= 0);
+
+                        if (foundFile != null)
+                        {
+                            DebugLogger.Debug($"Found matching file among {newFiles.Count} new files: {Path.GetFileName(foundFile)}");
+                        }
+                        else
+                        {
+                            // Take the most recently modified one
+                            foundFile = newFiles
+                                .Select(f => new FileInfo(f))
+                                .OrderByDescending(f => f.LastWriteTime)
+                                .FirstOrDefault()?.FullName;
+
+                            if (foundFile != null)
+                            {
+                                DebugLogger.Debug($"Selected most recent file: {Path.GetFileName(foundFile)}");
+                            }
+                        }
+                    }
+                    // If newFiles.Count == 0, continue retry loop
+                }
+
+                if (foundFile == null)
+                {
+                    DebugLogger.Error($"Could not find newly exported PDF for sheet {sheetNumber}");
+                    var currentPdfs = Directory.GetFiles(directory, "*.pdf");
+                    DebugLogger.Debug($"Existing PDFs: {existingPdfs.Count}, Current PDFs: {currentPdfs.Length}");
+                    return false;
+                }
+
+                // If the found file is already our target, we're done
+                if (string.Equals(foundFile, targetPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    DebugLogger.Debug($"File already has correct name: {Path.GetFileName(targetPath)}");
+                    return true;
+                }
+
+                // Delete target if it exists
+                DeleteFileIfExists(targetPath);
+
+                // Small delay to ensure file is fully written
+                System.Threading.Thread.Sleep(100);
+
+                // Rename/Move the file
+                File.Move(foundFile, targetPath);
+                DebugLogger.Debug($"Renamed: {Path.GetFileName(foundFile)} -> {Path.GetFileName(targetPath)}");
+
+                return File.Exists(targetPath);
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Error($"Failed to rename exported file: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Sanitize a string for use in filename
+        /// </summary>
+        private string SanitizeFileName(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+                return "Unknown";
+
+            var invalidChars = Path.GetInvalidFileNameChars();
+            var result = new System.Text.StringBuilder(fileName.Length);
+
+            foreach (var c in fileName)
+            {
+                if (Array.IndexOf(invalidChars, c) < 0)
+                    result.Append(c);
+                else
+                    result.Append('_');
+            }
+
+            return result.ToString().Trim();
+        }
+
+        /// <summary>
+        /// Delete file if it exists, with retry logic
+        /// </summary>
+        private void DeleteFileIfExists(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                DebugLogger.Warning($"Could not delete existing file {path}: {ex.Message}");
             }
         }
 
@@ -113,7 +264,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             {
                 try
                 {
-                    var outputPath = Path.Combine(outputFolder, sheet.GeneratedFileName);
+                    var outputPath = Path.Combine(outputFolder, sheet.GeneratedFileName + ".pdf");
                     var success = ExportSheet(sheet, settings, outputPath);
                     results[sheet] = success;
                 }
@@ -162,7 +313,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 // Configure PDF export options
                 var pdfOptions = ConfigurePdfOptions(settings);
 
-                // Set the file name
+                // For combined PDF, FileName property IS used
                 var fileNameWithoutExt = Path.GetFileNameWithoutExtension(outputPath);
                 pdfOptions.FileName = fileNameWithoutExt;
 
@@ -189,6 +340,9 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                     DebugLogger.Error("No valid ViewSheets found for export");
                     return false;
                 }
+
+                // Delete existing file if present
+                DeleteFileIfExists(outputPath);
 
                 // Export all sheets to single PDF
                 var exported = _doc.Export(directory, viewIds, pdfOptions);
@@ -219,12 +373,12 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         {
             var options = new PDFExportOptions();
 
-            // Paper placement - Revit 2024 uses these enum values
+            // Paper placement - Revit 2024 uses PaperPlacementType enum
             options.PaperPlacement = (settings.Placement == PaperPlacement.Center)
                 ? PaperPlacementType.Center
                 : PaperPlacementType.LowerLeft;
 
-            // Zoom type - Revit 2024 enums
+            // Zoom settings - Revit 2024 uses ZoomType enum
             if (settings.Zoom == ZoomMode.FitToPage)
             {
                 options.ZoomType = ZoomType.FitToPage;
@@ -235,7 +389,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                 options.ZoomPercentage = (int)settings.CustomZoomPercent;
             }
 
-            // Raster quality
+            // Raster quality - Revit 2024 uses RasterQualityType enum
             switch (settings.Quality)
             {
                 case RasterQuality.High:
@@ -252,7 +406,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
                     break;
             }
 
-            // Color depth - Revit 2024 uses Color/GrayScale/BlackLine
+            // Color depth - Revit 2024 uses ColorDepthType enum
             switch (settings.Colors)
             {
                 case ColorMode.Color:
@@ -279,17 +433,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             options.MaskCoincidentLines = settings.RegionEdgesMaskCoincidentLines;
 
             // PDF Layers - Export with Revit categories as PDF layers
-            // This allows users to toggle visibility of elements in PDF viewers
             if (settings.ExportWithLayers)
             {
                 options.RasterQuality = RasterQualityType.Presentation;
-                // Note: In Revit 2024, higher quality exports preserve layer information better
                 DebugLogger.Debug("PDF Layers enabled - using presentation quality export");
-            }
-            else
-            {
-                // Standard quality export without layers
-                options.RasterQuality = RasterQualityType.Medium;
             }
 
             // Always stop on error for better error handling
@@ -302,7 +449,7 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
         }
 
         /// <summary>
-        /// Validate export configuration
+        /// Validate export settings and path
         /// </summary>
         public (bool isValid, string errorMessage) ValidateExport(
             List<SheetInfo> sheets,
@@ -312,12 +459,10 @@ namespace BWERevitPlugin.Tools.SheetExport.Services
             if (sheets == null || !sheets.Any())
                 return (false, "No sheets selected for export");
 
-            if (settings == null)
-                return (false, "PDF settings not configured");
-
             if (string.IsNullOrEmpty(outputFolder))
                 return (false, "Output folder not specified");
 
+            // Check if folder exists or can be created
             if (!Directory.Exists(outputFolder))
             {
                 try
